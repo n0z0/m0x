@@ -81,6 +81,7 @@ jobs:
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item mouse-jiggler/target/release/m0x.exe $stage/
           Compress-Archive -Path $stage -DestinationPath "dist/m0x-$ver-${{ matrix.name }}.zip"
+          Remove-Item -Recurse -Force $stage
 
       - name: Package (tar.gz)
         if: matrix.archive == 'tgz'
@@ -90,6 +91,7 @@ jobs:
           mkdir -p "$stage"
           cp mouse-jiggler/target/release/m0x "$stage/"
           tar czf "dist/m0x-$ver-${{ matrix.name }}.tar.gz" "$stage"
+          rm -rf "$stage"
 
       - uses: actions/upload-artifact@v4
         with:
