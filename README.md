@@ -4,8 +4,8 @@ Aplikasi kecil berbasis Rust untuk Windows/Linux/macOS yang menjaga mouse **teru
 
 ## Cara kerja
 
-- Tiap **3–10 detik** (jeda acak), mouse digeser **40–300 px** ke arah acak.
-- Pergerakan dilakukan **halus bertahap** (4–12 langkah kecil dengan jitter waktu), bukan teleport — terlihat seperti gerakan tangan asli.
+- Tiap **4–12 detik** (jeda acak), mouse digeser **kecil-kecil 15–90 px** — tetap di area browser.
+- Pergerakan mengikuti **kurva Bézier dengan easing ease-in-out** (lambat di awal/akhir, cepat di tengah, banyak langkah kecil) — meniru lintasan tangan manusia, bukan garis lurus kaku.
 - Sesekali melakukan gerakan "geser lalu balik" kecil, seperti refleks manusia.
 - Dengan peluang **1 dari 4**, melakukan **scroll** ke bawah 2–7 wheel dengan jarak & jeda acak, kadang diselingi balik 1–2 wheel ke atas seperti orang mengoreksi bacaan.
 

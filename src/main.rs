@@ -1,3 +1,6 @@
+// Tanpa jendela console (cmd) saat dijalankan di Windows.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use enigo::{Axis, Coordinate, Enigo, Mouse, Settings};
 use rand::Rng;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,15 +10,53 @@ use std::time::Duration;
 /// Flag jeda/lanjut, dikendalikan dari ikon tray.
 static PAUSED: AtomicBool = AtomicBool::new(false);
 
-/// Gerakkan mouse relatif dengan beberapa langkah kecil,
-/// supaya pergerakannya terlihat "manusiawi" (bukan teleport).
-fn move_smooth(enigo: &mut Enigo, dx: i32, dy: i32, steps: usize) {
+/// Kurva Bézier kubik: titik pada kurva untuk t di 0..=1.
+fn bezier(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
+    let u = 1.0 - t;
+    u.powi(3) * p0
+        + 3.0 * u * u * t * p1
+        + 3.0 * u * t * t * p2
+        + t.powi(3) * p3
+}
+
+/// Gerakkan mouse relatif mengikuti kurva Bézier (lambat & mulus),
+/// dengan easing ease-in-out — meniru lintasan tangan manusia.
+/// `dx, dy` adalah simpul akhir; lintasan dibengkokkan lewat dua titik
+/// kontrol acak sehingga tidak bergerak lurus kaku.
+fn move_curve(enigo: &mut Enigo, dx: f32, dy: f32) {
+    let mut rng = rand::thread_rng();
+
+    // Titik kontrol acak di sekitar garis lurus tujuan → kurva natural.
+    let bend = 0.4; // seberapa besar bengkokan, relatif jarak
+    let c1x = rng.gen_range(-bend..bend) * dx + rng.gen_range(-0.1..0.1) * dx;
+    let c1y = rng.gen_range(-bend..bend) * dy + rng.gen_range(-0.1..0.1) * dy;
+    let c2x = dx + rng.gen_range(-bend..bend) * dx;
+    let c2y = dy + rng.gen_range(-bend..bend) * dy;
+
+    // Makin jauh = makin banyak langkah (kecepatan tetap, waktu lebih lama).
+    let dist = (dx * dx + dy * dy).sqrt();
+    let steps = ((dist * 0.9) as usize).clamp(18, 90);
+
+    let mut lx = 0i32;
+    let mut ly = 0i32;
     for i in 1..=steps {
-        let x = (dx as f32 * i as f32 / steps as f32).round() as i32;
-        let y = (dy as f32 * i as f32 / steps as f32).round() as i32;
-        let _ = enigo.move_mouse(x, y, Coordinate::Rel);
-        // jeda kecil antar langkah, sedikit acak
-        thread::sleep(Duration::from_millis(8 + rand::thread_rng().gen_range(0..20)));
+        // Ease-in-out: lambat di awal & akhir, cepat di tengah.
+        let raw = i as f32 / steps as f32;
+        let t = if raw < 0.5 {
+            4.0 * raw * raw * raw
+        } else {
+            let r = 1.0 - raw;
+            1.0 - 4.0 * r * r * r
+        };
+        let x = bezier(0.0, c1x, c2x, dx, t).round() as i32;
+        let y = bezier(0.0, c1y, c2y, dy, t).round() as i32;
+        let _ = enigo.move_mouse(x - lx, y - ly, Coordinate::Rel);
+        lx = x;
+        ly = y;
+
+        // Jeda antar langkah: lambat (15–40 ms) dengan sedikit jitter.
+        let base = 15 + rng.gen_range(0..25);
+        thread::sleep(Duration::from_millis(base as u64));
     }
 }
 
@@ -25,15 +66,13 @@ fn jiggle() {
     let mut enigo = Enigo::new(&Settings::default()).expect("gagal membuat Enigo");
 
     // Interval antar "pergerakan" dalam milidetik (acak, biar tidak kaku).
-    let min_wait: u64 = 3_000;
-    let max_wait: u64 = 10_000;
-    // Jarak geser acak dari posisi saat ini (piksel).
-    let min_shift: i32 = 40;
-    let max_shift: i32 = 300;
+    let min_wait: u64 = 4_000;
+    let max_wait: u64 = 12_000;
+    // Jarak geser kecil (tetap di area browser) dalam piksel.
+    let min_shift: f32 = 15.0;
+    let max_shift: f32 = 90.0;
     // Peluang melakukan scroll di tiap iterasi (1 dari N).
-    let scroll_chance: u32 = 4;
-
-    eprintln!("m0x berjalan. Keluar lewat ikon tray di taskbar.");
+    let scroll_chance: u32 = 5;
 
     loop {
         if PAUSED.load(Ordering::SeqCst) {
@@ -44,36 +83,35 @@ fn jiggle() {
         let wait = rng.gen_range(min_wait..=max_wait);
         thread::sleep(Duration::from_millis(wait));
 
-        // Geser relatif: arah dan jarak acak, lalu digerakkan bertahap.
+        // Geser kecil ke arah acak, mengikuti kurva.
         let shift_x =
-            rng.gen_range(min_shift..=max_shift) * if rng.gen::<bool>() { 1 } else { -1 };
+            rng.gen_range(min_shift..=max_shift) * if rng.gen::<bool>() { 1.0 } else { -1.0 };
         let shift_y =
-            rng.gen_range(min_shift..=max_shift) * if rng.gen::<bool>() { 1 } else { -1 };
-        let steps = rng.gen_range(4..12);
-        move_smooth(&mut enigo, shift_x, shift_y, steps);
+            rng.gen_range(min_shift..=max_shift) * if rng.gen::<bool>() { 1.0 } else { -1.0 };
+        move_curve(&mut enigo, shift_x, shift_y);
 
-        // Sesekali: geser sedikit lalu balik, seperti refleks manusia.
-        if rng.gen_ratio(1, 4) {
-            thread::sleep(Duration::from_millis(rng.gen_range(50..150)));
-            move_smooth(&mut enigo, -shift_x / 2, -shift_y / 2, 3);
+        // Sesekali: balik sedikit ke posisi semula, seperti refleks manusia.
+        if rng.gen_ratio(1, 3) {
+            thread::sleep(Duration::from_millis(rng.gen_range(100..300)));
+            move_curve(&mut enigo, -shift_x * 0.6, -shift_y * 0.6);
         }
 
         // Sesekali: scroll ke bawah, lalu sesekali balik ke atas,
         // seperti orang yang membaca halaman.
         if rng.gen_ratio(1, scroll_chance) {
-            let clicks = rng.gen_range(2..8);
+            let clicks = rng.gen_range(1..5);
             for _ in 0..clicks {
                 let wheel = rng.gen_range(1..3);
                 let _ = enigo.scroll(wheel, Axis::Vertical);
-                thread::sleep(Duration::from_millis(rng.gen_range(80..250)));
+                thread::sleep(Duration::from_millis(rng.gen_range(120..350)));
             }
             // Sering kali balik sedikit ke atas, lalu jalan lagi ke bawah.
             if rng.gen_ratio(1, 2) {
-                thread::sleep(Duration::from_millis(rng.gen_range(300..900)));
+                thread::sleep(Duration::from_millis(rng.gen_range(400..1200)));
                 let back = rng.gen_range(1..=2);
                 for _ in 0..back {
                     let _ = enigo.scroll(-1, Axis::Vertical);
-                    thread::sleep(Duration::from_millis(rng.gen_range(80..200)));
+                    thread::sleep(Duration::from_millis(rng.gen_range(100..250)));
                 }
             }
         }
