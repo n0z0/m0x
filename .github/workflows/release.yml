@@ -25,7 +25,7 @@ jobs:
       - name: Baca versi dari Cargo.toml
         id: ver
         run: |
-          ver=$(grep '^version' mouse-jiggler/Cargo.toml | head -1 | cut -d'"' -f2)
+          ver=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
           echo "Versi crate: v$ver"
 
@@ -69,27 +69,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build
-        run: cargo build --release --manifest-path mouse-jiggler/Cargo.toml
+        run: cargo build --release --manifest-path Cargo.toml
 
       - name: Package (zip)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          $ver = (Get-Content mouse-jiggler/Cargo.toml | Select-String '^version' | Select-Object -First 1).Line -replace '.*"(.*)".*','$1'
+          $ver = (Get-Content Cargo.toml | Select-String '^version' | Select-Object -First 1).Line -replace '.*"(.*)".*','$1'
           New-Item -ItemType Directory -Force dist | Out-Null
           $stage = "dist/m0x-$ver-${{ matrix.name }}"
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item mouse-jiggler/target/release/m0x.exe $stage/
+          Copy-Item target/release/m0x.exe $stage/
           Compress-Archive -Path $stage -DestinationPath "dist/m0x-$ver-${{ matrix.name }}.zip"
           Remove-Item -Recurse -Force $stage
 
       - name: Package (tar.gz)
         if: matrix.archive == 'tgz'
         run: |
-          ver=$(grep '^version' mouse-jiggler/Cargo.toml | head -1 | cut -d'"' -f2)
+          ver=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
           stage="dist/m0x-$ver-${{ matrix.name }}"
           mkdir -p "$stage"
-          cp mouse-jiggler/target/release/m0x "$stage/"
+          cp target/release/m0x "$stage/"
           tar czf "dist/m0x-$ver-${{ matrix.name }}.tar.gz" "$stage"
           rm -rf "$stage"
 

@@ -1,2 +1,54 @@
 # m0x
-Mouse Jiggler
+
+Aplikasi kecil berbasis Rust untuk Windows/Linux/macOS yang menjaga mouse **terus bergerak** (dan sesekali scroll), supaya halaman web tidak mendeteksi komputer ini sebagai *bot* / idle — misalnya agar sesi tidak hangus, video tidak di-pause, atau deteksi "masih di sana" tetap aktif.
+
+## Cara kerja
+
+- Tiap **3–10 detik** (jeda acak), mouse digeser **40–300 px** ke arah acak.
+- Pergerakan dilakukan **halus bertahap** (4–12 langkah kecil dengan jitter waktu), bukan teleport — terlihat seperti gerakan tangan asli.
+- Sesekali melakukan gerakan "geser lalu balik" kecil, seperti refleks manusia.
+- Dengan peluang **1 dari 4**, melakukan **scroll** ke bawah 2–7 wheel dengan jarak & jeda acak, kadang diselingi balik 1–2 wheel ke atas seperti orang mengoreksi bacaan.
+
+Semua nilai interval, jarak, dan peluang dibuat **acak** agar pola tidak pernah persis sama.
+
+## Cara pakai
+
+```bash
+# Build (release)
+cargo build --release
+
+# Jalankan
+./target/release/m0x   # Linux/macOS
+target\release\m0x.exe   # Windows
+```
+
+Berhenti dengan `Ctrl+C`.
+
+## Kustomisasi
+
+Parameter bisa diubah langsung di `src/main.rs`:
+
+| Konstanta       | Default   | Arti                                      |
+| --------------- | --------- | ----------------------------------------- |
+| `min_wait`      | 3000 ms   | Jeda minimum antar gerakan                |
+| `max_wait`      | 10000 ms  | Jeda maksimum antar gerakan               |
+| `min_shift`     | 40 px     | Jarak geser minimum                       |
+| `max_shift`     | 300 px    | Jarak geser maksimum                      |
+| `scroll_chance` | 4         | Peluang scroll (1 dari N iterasi)         |
+
+## Dependencies
+
+- [`enigo`](https://crates.io/crates/enigo) — kontrol mouse lintas platform (Windows, Linux/X11, macOS)
+- [`rand`](https://crates.io/crates/rand) — angka acak
+
+## Build & Release
+
+Setiap push ke `main` dengan versi baru di `Cargo.toml` otomatis:
+1. membuat tag `v<versi>` (mis. `v0.1.3`), dan
+2. membangun + release binary untuk **Windows (zip)**, **Linux (tar.gz)**, dan **macOS ARM64 (tar.gz)** via GitHub Actions (`.github/workflows/release.yml`).
+
+Bisa juga memicu manual dengan push tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+## Lisensi
+
+MIT / bebas dipakai.
