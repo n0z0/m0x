@@ -1,7 +1,11 @@
 use enigo::{Axis, Coordinate, Enigo, Mouse, Settings};
 use rand::Rng;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
+
+/// Flag jeda/lanjut, dikendalikan dari ikon tray.
+static PAUSED: AtomicBool = AtomicBool::new(false);
 
 /// Gerakkan mouse relatif dengan beberapa langkah kecil,
 /// supaya pergerakannya terlihat "manusiawi" (bukan teleport).
@@ -15,7 +19,8 @@ fn move_smooth(enigo: &mut Enigo, dx: i32, dy: i32, steps: usize) {
     }
 }
 
-fn main() {
+/// Loop utama: jiggler + scroll acak, bisa dijeda dari tray.
+fn jiggle() {
     let mut rng = rand::thread_rng();
     let mut enigo = Enigo::new(&Settings::default()).expect("gagal membuat Enigo");
 
@@ -28,9 +33,14 @@ fn main() {
     // Peluang melakukan scroll di tiap iterasi (1 dari N).
     let scroll_chance: u32 = 4;
 
-    eprintln!("m0x berjalan. Tekan Ctrl+C untuk berhenti.");
+    eprintln!("m0x berjalan. Keluar lewat ikon tray di taskbar.");
 
     loop {
+        if PAUSED.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(250));
+            continue;
+        }
+
         let wait = rng.gen_range(min_wait..=max_wait);
         thread::sleep(Duration::from_millis(wait));
 
@@ -68,4 +78,144 @@ fn main() {
             }
         }
     }
+}
+
+/// Ikon tray Windows: klik kiri/kanan membuka menu "Jeda/Lanjutkan" dan "Keluar".
+#[cfg(windows)]
+mod tray {
+    use super::PAUSED;
+    use std::sync::atomic::Ordering;
+    use windows_sys::core::{w, PCWSTR};
+    use windows_sys::Win32::Foundation::*;
+    use windows_sys::Win32::UI::Shell::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+
+    static mut TRAY_HWND: HWND = std::ptr::null_mut();
+    const WM_TRAY: u32 = WM_USER + 1;
+    const ID_TOGGLE: usize = 1;
+    const ID_EXIT: usize = 2;
+
+    fn tip_text() -> String {
+        if PAUSED.load(Ordering::SeqCst) {
+            "m0x - jeda (klik untuk menu)".to_string()
+        } else {
+            "m0x - jalan (klik untuk menu)".to_string()
+        }
+    }
+
+    unsafe fn nid() -> NOTIFYICONDATAW {
+        let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+        d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        d.hWnd = TRAY_HWND;
+        d.uID = 1;
+        d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        d.uCallbackMessage = WM_TRAY;
+        d.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
+        let tip = tip_text();
+        for (i, c) in tip.encode_utf16().take(127).enumerate() {
+            d.szTip[i] = c;
+        }
+        d
+    }
+
+    unsafe fn refresh_tip() {
+        let mut d = nid();
+        d.uFlags = NIF_TIP;
+        Shell_NotifyIconW(NIM_MODIFY, &d);
+    }
+
+    unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        match msg {
+            WM_TRAY => {
+                if lp as u32 == WM_RBUTTONUP || lp as u32 == WM_LBUTTONUP {
+                    let menu = CreatePopupMenu();
+                    let label = if PAUSED.load(Ordering::SeqCst) {
+                        w!("Lanjutkan")
+                    } else {
+                        w!("Jeda")
+                    };
+                    AppendMenuW(menu, MF_STRING, ID_TOGGLE, label);
+                    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+                    AppendMenuW(menu, MF_STRING, ID_EXIT, w!("Keluar"));
+
+                    let mut pt: POINT = unsafe { std::mem::zeroed() };
+                    GetCursorPos(&mut pt);
+                    SetForegroundWindow(hwnd);
+                    let cmd = TrackPopupMenu(
+                        menu,
+                        TPM_RIGHTBUTTON | TPM_RETURNCMD,
+                        pt.x,
+                        pt.y,
+                        0,
+                        hwnd,
+                        std::ptr::null_mut(),
+                    ) as usize;
+                    DestroyMenu(menu);
+
+                    match cmd {
+                        ID_TOGGLE => {
+                            PAUSED.fetch_xor(true, Ordering::SeqCst);
+                            refresh_tip();
+                        }
+                        ID_EXIT => {
+                            Shell_NotifyIconW(NIM_DELETE, &nid());
+                            PostQuitMessage(0);
+                        }
+                        _ => {}
+                    }
+                }
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+
+    /// Jalankan message loop tray (memblokir sampai "Keluar").
+    pub fn run() {
+        unsafe {
+            let instance: HINSTANCE = unsafe { GetModuleHandleW(std::ptr::null()) };
+            let class_name: PCWSTR = w!("m0x-tray-class");
+            let wc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(wndproc),
+                hInstance: instance,
+                lpszClassName: class_name,
+                ..unsafe { std::mem::zeroed() }
+            };
+            RegisterClassExW(&wc);
+            TRAY_HWND = CreateWindowExW(
+                0,
+                class_name,
+                w!("m0x"),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE, // message-only window
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null_mut(),
+            );
+            Shell_NotifyIconW(NIM_ADD, &nid());
+
+            let mut msg: MSG = unsafe { std::mem::zeroed() };
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn main() {
+    thread::spawn(jiggle);
+    tray::run();
+}
+
+#[cfg(not(windows))]
+fn main() {
+    jiggle();
 }

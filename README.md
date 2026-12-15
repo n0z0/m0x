@@ -13,6 +13,25 @@ Semua nilai interval, jarak, dan peluang dibuat **acak** agar pola tidak pernah 
 
 ## Cara pakai
 
+### One-line installer
+
+**Windows** (PowerShell — dipasang ke `%LOCALAPPDATA%\Programs\m0x` + PATH user,
+lalu bisa langsung dipanggil dari Win+R):
+
+```powershell
+irm https://raw.githubusercontent.com/n0z0/m0x/main/install.ps1 | iex
+m0x
+```
+
+**Linux / macOS** (dipasang ke `~/.local/bin`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/n0z0/m0x/main/install.sh | bash
+m0x
+```
+
+### Dari source
+
 ```bash
 # Build (release)
 cargo build --release
@@ -22,7 +41,10 @@ cargo build --release
 target\release\m0x.exe   # Windows
 ```
 
-Berhenti dengan `Ctrl+C`.
+### Cara mematikan
+
+- **Windows**: klik kiri/kanan **ikon tray** di taskbar → menu *Jeda / Lanjutkan* atau *Keluar*.
+- **Linux/macOS**: `Ctrl+C` di terminal.
 
 ## Kustomisasi
 
