@@ -1,14 +1,33 @@
 // Tanpa jendela console (cmd) saat dijalankan di Windows.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use enigo::{Axis, Coordinate, Enigo, Mouse, Settings};
+use enigo::{Axis, Button, Coordinate, Direction, Enigo, Mouse, Settings};
 use rand::Rng;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Flag jeda/lanjut, dikendalikan dari ikon tray.
 static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Konfigurasi runtime — bisa diubah lewat argumen CLI tanpa rebuild.
+#[derive(Clone, Copy)]
+struct Config {
+    /// Jarak geser minimum (piksel).
+    dist_min: f32,
+    /// Jarak geser maksimum (piksel).
+    dist_max: f32,
+    /// Jeda minimum antar gerakan (ms).
+    interval_min: u64,
+    /// Jeda maksimum antar gerakan (ms).
+    interval_max: u64,
+    /// Peluang scroll di tiap iterasi (1 dari N; 0 = tanpa scroll).
+    scroll_chance: u32,
+    /// Peluang klik kiri (1 dari N; 0 = tanpa klik).
+    click_chance: u32,
+    /// Berhenti setelah N jam (0 = selamanya).
+    duration_hours: u64,
+}
 
 /// Kurva Bézier kubik: titik pada kurva untuk t di 0..=1.
 fn bezier(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
@@ -60,52 +79,82 @@ fn move_curve(enigo: &mut Enigo, dx: f32, dy: f32) {
     }
 }
 
-/// Loop utama: jiggler + scroll acak, bisa dijeda dari tray.
-fn jiggle() {
+/// Loop utama: jiggler + scroll + klik acak, bisa dijeda dari tray.
+///
+/// Polanya meniru manusia (penting untuk Colab/Kaggle yang mendeteksi
+/// aktivitas browser): ada "burst" — beberapa gerakan cepat beruntun di
+/// area kecil — lalu jeda panjang. Tidak pernah ritme yang sama dua kali,
+/// dan interval antar burst diacak lebar agar tidak tertebak.
+fn jiggle(cfg: Config) {
     let mut rng = rand::thread_rng();
     let mut enigo = Enigo::new(&Settings::default()).expect("gagal membuat Enigo");
-
-    // Interval antar "pergerakan" dalam milidetik (acak, biar tidak kaku).
-    let min_wait: u64 = 4_000;
-    let max_wait: u64 = 12_000;
-    // Jarak geser kecil (tetap di area browser) dalam piksel.
-    let min_shift: f32 = 15.0;
-    let max_shift: f32 = 90.0;
-    // Peluang melakukan scroll di tiap iterasi (1 dari N).
-    let scroll_chance: u32 = 5;
+    let started = Instant::now();
 
     loop {
+        if cfg.duration_hours > 0
+            && started.elapsed() >= Duration::from_secs(cfg.duration_hours * 3600)
+        {
+            return;
+        }
         if PAUSED.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(250));
             continue;
         }
 
-        let wait = rng.gen_range(min_wait..=max_wait);
+        let long_pause = rng.gen_ratio(1, 6); // 1 dari 6: jeda panjang
+        let wait = if long_pause {
+            cfg.interval_max + rng.gen_range(5_000..20_000)
+        } else {
+            rng.gen_range(cfg.interval_min..=cfg.interval_max)
+        };
         thread::sleep(Duration::from_millis(wait));
 
-        // Geser kecil ke arah acak, mengikuti kurva.
-        let shift_x =
-            rng.gen_range(min_shift..=max_shift) * if rng.gen::<bool>() { 1.0 } else { -1.0 };
-        let shift_y =
-            rng.gen_range(min_shift..=max_shift) * if rng.gen::<bool>() { 1.0 } else { -1.0 };
-        move_curve(&mut enigo, shift_x, shift_y);
+        if rng.gen_ratio(1, 4) {
+            // Burst: 3–6 gerakan kecil beruntun, cepat, di area kecil —
+            // seperti orang menggerakkan mouse sambil "memilih-milih".
+            let bursts = rng.gen_range(3..7);
+            for _ in 0..bursts {
+                let shift_x = rng.gen_range(cfg.dist_min * 0.4..=cfg.dist_max * 0.7)
+                    * if rng.gen::<bool>() { 1.0 } else { -1.0 };
+                let shift_y = rng.gen_range(cfg.dist_min * 0.4..=cfg.dist_max * 0.7)
+                    * if rng.gen::<bool>() { 1.0 } else { -1.0 };
+                move_curve(&mut enigo, shift_x, shift_y);
+                thread::sleep(Duration::from_millis(rng.gen_range(60..250)));
+                if cfg.click_chance > 0 && rng.gen_ratio(1, cfg.click_chance.max(2)) {
+                    let _ = enigo.button(Button::Left, Direction::Click);
+                    thread::sleep(Duration::from_millis(rng.gen_range(80..200)));
+                }
+            }
+        } else {
+            // Satu gelombang gerakan lambat mengikuti kurva.
+            let shift_x =
+                rng.gen_range(cfg.dist_min..=cfg.dist_max)
+                    * if rng.gen::<bool>() { 1.0 } else { -1.0 };
+            let shift_y =
+                rng.gen_range(cfg.dist_min..=cfg.dist_max) * if rng.gen::<bool>() { 1.0 } else { -1.0 };
+            move_curve(&mut enigo, shift_x, shift_y);
 
-        // Sesekali: balik sedikit ke posisi semula, seperti refleks manusia.
-        if rng.gen_ratio(1, 3) {
-            thread::sleep(Duration::from_millis(rng.gen_range(100..300)));
-            move_curve(&mut enigo, -shift_x * 0.6, -shift_y * 0.6);
+            if cfg.click_chance > 0 && rng.gen_ratio(1, cfg.click_chance.max(2)) {
+                thread::sleep(Duration::from_millis(rng.gen_range(100..400)));
+                let _ = enigo.button(Button::Left, Direction::Click);
+            }
+
+            // Sesekali: balik sedikit ke posisi semula, seperti refleks manusia.
+            if rng.gen_ratio(1, 3) {
+                thread::sleep(Duration::from_millis(rng.gen_range(100..300)));
+                move_curve(&mut enigo, -shift_x * 0.6, -shift_y * 0.6);
+            }
         }
 
-        // Sesekali: scroll ke bawah, lalu sesekali balik ke atas,
-        // seperti orang yang membaca halaman.
-        if rng.gen_ratio(1, scroll_chance) {
+        // Scroll ke bawah (kadang balik ke atas) — halaman Colab/Kaggle
+        // terus dapat event input.
+        if cfg.scroll_chance > 0 && rng.gen_ratio(1, cfg.scroll_chance.max(2)) {
             let clicks = rng.gen_range(1..5);
             for _ in 0..clicks {
                 let wheel = rng.gen_range(1..3);
                 let _ = enigo.scroll(wheel, Axis::Vertical);
                 thread::sleep(Duration::from_millis(rng.gen_range(120..350)));
             }
-            // Sering kali balik sedikit ke atas, lalu jalan lagi ke bawah.
             if rng.gen_ratio(1, 2) {
                 thread::sleep(Duration::from_millis(rng.gen_range(400..1200)));
                 let back = rng.gen_range(1..=2);
@@ -115,6 +164,34 @@ fn jiggle() {
                 }
             }
         }
+    }
+}
+
+/// Argumen CLI: semua nilai bisa disetel tanpa rebuild.
+fn parse_args(args: &[String]) -> Config {
+    fn get(args: &[String], flag: &str) -> Option<String> {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1).cloned())
+    }
+    let f = |args: &[String], flag: &str, default: f32| -> f32 {
+        get(args, flag)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let i = |args: &[String], flag: &str, default: u64| -> u64 {
+        get(args, flag)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    Config {
+        dist_min: f(args, "--dist-min", 15.0).max(1.0),
+        dist_max: f(args, "--dist-max", 90.0).max(1.0),
+        interval_min: i(args, "--interval-min", 4_000).max(100),
+        interval_max: i(args, "--interval-max", 12_000).max(100),
+        scroll_chance: i(args, "--scroll-chance", 5) as u32,
+        click_chance: i(args, "--clicks", 0) as u32,
+        duration_hours: i(args, "--duration", 0),
     }
 }
 
@@ -253,11 +330,13 @@ mod tray {
 
 #[cfg(windows)]
 fn main() {
-    thread::spawn(jiggle);
+    let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
+    thread::spawn(move || jiggle(cfg));
     tray::run();
 }
 
 #[cfg(not(windows))]
 fn main() {
-    jiggle();
+    let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
+    jiggle(cfg);
 }

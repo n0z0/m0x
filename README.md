@@ -67,15 +67,26 @@ target\release\m0x.exe   # Windows
 
 ## Kustomisasi
 
-Parameter bisa diubah langsung di `src/main.rs`:
+Semua parameter bisa disetel lewat argumen CLI (tanpa rebuild), misal dari shortcut tray/Win+R:
 
-| Konstanta       | Default   | Arti                                      |
-| --------------- | --------- | ----------------------------------------- |
-| `min_wait`      | 3000 ms   | Jeda minimum antar gerakan                |
-| `max_wait`      | 10000 ms  | Jeda maksimum antar gerakan               |
-| `min_shift`     | 40 px     | Jarak geser minimum                       |
-| `max_shift`     | 300 px    | Jarak geser maksimum                      |
-| `scroll_chance` | 4         | Peluang scroll (1 dari N iterasi)         |
+| Argumen            | Default | Arti                                        |
+| ------------------ | ------- | ------------------------------------------- |
+| `--interval-min`   | 4000 ms | Jeda minimum antar gerakan                  |
+| `--interval-max`   | 12000 ms| Jeda maksimum antar gerakan                 |
+| `--dist-min`       | 15 px   | Jarak geser minimum                         |
+| `--dist-max`       | 90 px   | Jarak geser maksimum                        |
+| `--scroll-chance`  | 5       | Peluang scroll (1 dari N iterasi; 0 = mati) |
+| `--clicks`         | 0       | Peluang klik kiri (1 dari N; 0 = mati)      |
+| `--duration`       | 0       | Berhenti setelah N jam (0 = selamanya)      |
+
+Contoh:
+
+```sh
+m0x --interval-min 8000 --interval-max 25000 --clicks 8
+```
+
+Contoh untuk Google Colab/Kaggle: biarkan `--clicks` kecil (mis. 8) supaya sesekali ada klik —
+kedua layanan menghitung event input, dan pola burst + jeda panjang membuat aktivitas terlihat seperti manusia.
 
 ## Dependencies
 
