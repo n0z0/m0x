@@ -38,10 +38,16 @@ Parameter bisa diubah langsung di `src/main.rs`:
 
 ## Dependencies
 
+- [`enigo`](https://crates.io/crates/enigo) — kontrol mouse lintas platform (Windows, Linux/X11, macOS)
 - [`rand`](https://crates.io/crates/rand) — angka acak
-- [`windows-sys`](https://crates.io/crates/windows-sys) — akses API Win32 (`SendInput`, `GetCursorPos`, `GetSystemMetrics`)
 
-Tanpa framework GUI — biner kecil dan ringan.
+## Build & Release
+
+Setiap push ke `master` dengan versi baru di `Cargo.toml` otomatis:
+1. membuat tag `v<versi>` (mis. `v0.1.0`), dan
+2. membangun + release binary untuk **Windows (zip)**, **Linux (tar.gz)**, dan **macOS ARM64 (tar.gz)** via GitHub Actions (`.github/workflows/release.yml`).
+
+Bisa juga memicu manual dengan push tag: `git tag v0.2.0 && git push origin v0.2.0`.
 
 ## Lisensi
 
