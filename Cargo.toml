@@ -1,12 +1,15 @@
 [package]
 name = "m0x"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Menggerakkan mouse secara acak agar web tidak mendeteksi bot (idle/session timeout)"
 
 [dependencies]
 rand = "0.8"
 enigo = "0.6"
+
+[build-dependencies]
+winres = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

@@ -105,13 +105,17 @@ mod tray {
     }
 
     unsafe fn nid() -> NOTIFYICONDATAW {
-        let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+        let mut d: NOTIFYICONDATAW = std::mem::zeroed();
         d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         d.hWnd = TRAY_HWND;
         d.uID = 1;
         d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         d.uCallbackMessage = WM_TRAY;
-        d.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
+        // MAKEINTRESOURCE(1): ikon pertama dari resource exe (di-embed build.rs via windres).
+        d.hIcon = LoadIconW(
+            GetModuleHandleW(std::ptr::null()),
+            1usize as windows_sys::core::PCWSTR,
+        );
         let tip = tip_text();
         for (i, c) in tip.encode_utf16().take(127).enumerate() {
             d.szTip[i] = c;
@@ -139,7 +143,7 @@ mod tray {
                     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
                     AppendMenuW(menu, MF_STRING, ID_EXIT, w!("Keluar"));
 
-                    let mut pt: POINT = unsafe { std::mem::zeroed() };
+                    let mut pt: POINT = std::mem::zeroed();
                     GetCursorPos(&mut pt);
                     SetForegroundWindow(hwnd);
                     let cmd = TrackPopupMenu(
@@ -174,14 +178,14 @@ mod tray {
     /// Jalankan message loop tray (memblokir sampai "Keluar").
     pub fn run() {
         unsafe {
-            let instance: HINSTANCE = unsafe { GetModuleHandleW(std::ptr::null()) };
+            let instance: HINSTANCE = GetModuleHandleW(std::ptr::null());
             let class_name: PCWSTR = w!("m0x-tray-class");
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(wndproc),
                 hInstance: instance,
                 lpszClassName: class_name,
-                ..unsafe { std::mem::zeroed() }
+                ..std::mem::zeroed()
             };
             RegisterClassExW(&wc);
             TRAY_HWND = CreateWindowExW(
@@ -200,7 +204,7 @@ mod tray {
             );
             Shell_NotifyIconW(NIM_ADD, &nid());
 
-            let mut msg: MSG = unsafe { std::mem::zeroed() };
+            let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
