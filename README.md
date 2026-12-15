@@ -11,24 +11,41 @@ Aplikasi kecil berbasis Rust untuk Windows/Linux/macOS yang menjaga mouse **teru
 
 Semua nilai interval, jarak, dan peluang dibuat **acak** agar pola tidak pernah persis sama.
 
-## Cara pakai
+## Cara install
 
-### One-line installer
+### One-line installer (disarankan)
 
-**Windows** (PowerShell — dipasang ke `%LOCALAPPDATA%\Programs\m0x` + PATH user,
-lalu bisa langsung dipanggil dari Win+R):
+**Windows** (PowerShell) — mengunduh binary terbaru dari GitHub Release,
+memasangnya ke `%LOCALAPPDATA%\Programs\m0x` dan menambahkannya ke PATH user,
+lalu `m0x` bisa langsung dipanggil dari Win+R atau PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/n0z0/m0x/main/install.ps1 | iex
 m0x
 ```
 
-**Linux / macOS** (dipasang ke `~/.local/bin`):
+> Buka ulang PowerShell/Win+R setelah install agar PATH user terbaca.
+
+**Linux / macOS** — dipasang ke `~/.local/bin`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/n0z0/m0x/main/install.sh | bash
 m0x
 ```
+
+> Linux/macOS: pastikan `~/.local/bin` ada di PATH (installer menambahkannya ke `~/.bashrc`).
+
+### Download manual
+
+Unduh artifact dari [halaman Release](https://github.com/n0z0/m0x/releases/latest):
+
+| OS               | Artifact                        |
+| ---------------- | ------------------------------- |
+| Windows x86_64   | `m0x-<ver>-windows-x86_64.zip`  |
+| Linux x86_64     | `m0x-<ver>-linux-x86_64.tar.gz` |
+| macOS ARM64      | `m0x-<ver>-macos-aarch64.tar.gz`|
+
+Ekstrak lalu jalankan `m0x.exe` (Windows) atau `./m0x` (Linux/macOS).
 
 ### Dari source
 
@@ -69,7 +86,7 @@ Setiap push ke `main` dengan versi baru di `Cargo.toml` otomatis:
 1. membuat tag `v<versi>` (mis. `v0.1.3`), dan
 2. membangun + release binary untuk **Windows (zip)**, **Linux (tar.gz)**, dan **macOS ARM64 (tar.gz)** via GitHub Actions (`.github/workflows/release.yml`).
 
-Bisa juga memicu manual dengan push tag: `git tag v0.2.0 && git push origin v0.2.0`.
+Bisa juga memicu manual dengan push tag: `git tag v0.3.0 && git push origin v0.3.0`.
 
 ## Lisensi
 
