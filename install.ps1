@@ -57,4 +57,7 @@ if (($userPath -split ';') -notcontains $dir) {
 }
 
 Write-Host "m0x $tag terpasang di $dir\m0x.exe"
-Write-Host "Jalankan: m0x   (Win+R -> m0x). Keluar lewat ikon tray."
+Write-Host "Menjalankan m0x... (keluar lewat ikon tray di taskbar)"
+
+# PATH user baru terbaca di shell baru; jalankan dari path lengkap sekarang.
+Start-Process (Join-Path $dir 'm0x.exe')

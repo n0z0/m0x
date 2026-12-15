@@ -21,8 +21,9 @@ lalu `m0x` bisa langsung dipanggil dari Win+R atau PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/n0z0/m0x/main/install.ps1 | iex
-m0x
 ```
+
+Installer langsung memasang dan **menjalankan** `m0x` (keluar lewat ikon tray). Setelahnya, `m0x` juga bisa dipanggil kapan saja dari Win+R.
 
 > Buka ulang PowerShell/Win+R setelah install agar PATH user terbaca.
 
@@ -30,8 +31,9 @@ m0x
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/n0z0/m0x/main/install.sh | bash
-m0x
 ```
+
+Installer langsung memasang dan **menjalankan** `m0x` (berhenti dengan `Ctrl+C`). Setelahnya, `m0x` bisa dipanggil kapan saja.
 
 > Linux/macOS: pastikan `~/.local/bin` ada di PATH (installer menambahkannya ke `~/.bashrc`).
 
