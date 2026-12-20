@@ -114,6 +114,8 @@ beri skrip aksi via `--run` (aksi dipisah `;`), m0x menjalankannya lalu keluar.
 | `scroll N` | Scroll N langkah (negatif = naik) |
 | `sleep ms` | Jeda N milidetik |
 | `open url/aplikasi` | Buka lewat browser/shell |
+| `shot [file.bmp]` | Potret layar (default nama ber-timestamp) — agent bisa "melihat" desktop |
+| `pos` | Cetak posisi kursor `cursor: x,y` |
 
 Contoh — buka Google Colab dan jaga sesinya tetap hidup:
 
@@ -123,6 +125,15 @@ m0x --run "open https://colab.research.google.com; sleep 3000; scroll 2; click"
 
 Setelah itu biarkan m0x jalan di latar (mode jiggler) supaya sesi browser
 Colab/Kaggle tidak putus — atau jalankan `--run` berkala dari agent.
+
+Loop "melihat lalu klik": agent memanggil `m0x --run "shot lihat.bmp"`,
+membaca gambar hasil potret, menentukan koordinat, lalu mengkliknya:
+
+```sh
+m0x --run "shot lihat.bmp"          # agent membaca lihat.bmp, pilih koordinat
+m0x --run "move 683,400; click"     # klik di koordinat itu
+m0x --run "pos"                     # cek posisi kursor saat ini
+```
 
 ## Dependencies
 

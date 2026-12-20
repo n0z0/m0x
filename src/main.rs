@@ -456,6 +456,10 @@ enum Action {
     Sleep(u64),
     /// Buka aplikasi/URL lewat shell.
     Open(String),
+    /// Potret layar ke BMP (agar agent bisa "melihat" desktop).
+    Shot(Option<String>),
+    /// Cetak posisi kursor saat ini ke stdout.
+    Pos,
 }
 
 /// Parse satu baris aksi: "move 960,540", "click r", "type hello",
@@ -485,6 +489,10 @@ fn parse_action(line: &str) -> Option<Action> {
         "scroll" => Some(Action::Scroll(rest.parse().ok()?)),
         "sleep" | "wait" => Some(Action::Sleep(rest.parse().ok()?)),
         "open" if !rest.is_empty() => Some(Action::Open(rest.to_string())),
+        "shot" | "screenshot" => Some(Action::Shot(
+            if rest.is_empty() { None } else { Some(rest.to_string()) },
+        )),
+        "pos" | "where" => Some(Action::Pos),
         _ => None,
     }
 }
@@ -537,6 +545,23 @@ fn run_script(cfg: &Config, script: &str) {
                 thread::sleep(Duration::from_millis(rng.gen_range(120..300)));
             }
             Action::Sleep(ms) => thread::sleep(Duration::from_millis(ms)),
+            Action::Pos => {
+                if let Ok((x, y)) = enigo.location() {
+                    println!("cursor: {x},{y}");
+                }
+            }
+            Action::Shot(path) => {
+                let default = format!("m0x-shot-{}.bmp",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis())
+                        .unwrap_or(0));
+                let path = path.unwrap_or(default);
+                match shot(&path) {
+                    Ok(()) => println!("shot: {path}"),
+                    Err(e) => eprintln!("m0x: shot gagal: {e}"),
+                }
+            }
             Action::Open(target) => {
                 #[cfg(windows)]
                 {
@@ -558,6 +583,100 @@ fn run_script(cfg: &Config, script: &str) {
             }
         }
     }
+}
+
+
+/// Potret layar utama ke file BMP 24-bit.
+#[cfg(windows)]
+fn shot(path: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SM_CXSCREEN, SM_CYSCREEN};
+    use windows_sys::Win32::Graphics::Gdi::*;
+
+    unsafe {
+        let w = GetSystemMetrics(SM_CXSCREEN);
+        let h = GetSystemMetrics(SM_CYSCREEN);
+
+        let screen = GetDC(std::ptr::null_mut());
+        let memdc = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(memdc, bmp);
+        BitBlt(memdc, 0, 0, w, h, screen, 0, 0, SRCCOPY);
+
+        // BITMAPINFO: 32-bit top-down, lalu ambil pikselnya.
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // negatif = top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            },
+            ..std::mem::zeroed()
+        };
+        let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+        GetDIBits(
+            memdc,
+            bmp,
+            0,
+            h as u32,
+            pixels.as_mut_ptr() as *mut _,
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
+        SelectObject(memdc, old);
+        DeleteObject(bmp);
+        DeleteDC(memdc);
+        ReleaseDC(std::ptr::null_mut(), screen);
+
+        // Tulis BMP 24-bit (tanpa alpha), bottom-up seperti format BMP.
+        let row_padded = (w as usize * 3 + 3) & !3;
+        let data_len = row_padded * h as usize;
+        let mut file = Vec::with_capacity(54 + data_len);
+        file.extend_from_slice(&b"BM"[..]);
+        file.extend_from_slice(&((54 + data_len) as u32).to_le_bytes());
+        file.extend_from_slice(&0u32.to_le_bytes());
+        file.extend_from_slice(&54u32.to_le_bytes());
+        file.extend_from_slice(&40u32.to_le_bytes()); // biSize BITMAPINFOHEADER
+        file.extend_from_slice(&(w as u32).to_le_bytes());
+        file.extend_from_slice(&(h as u32).to_le_bytes());
+        file.extend_from_slice(&1u16.to_le_bytes());
+        file.extend_from_slice(&24u16.to_le_bytes());
+        file.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        file.extend_from_slice(&0u32.to_le_bytes());
+        file.extend_from_slice(&0u32.to_le_bytes());
+        file.extend_from_slice(&0u32.to_le_bytes());
+        file.extend_from_slice(&0u32.to_le_bytes());
+        file.extend_from_slice(&0u32.to_le_bytes());
+        for y in (0..h).rev() {
+            for x in 0..w {
+                let i = ((y as usize * w as usize) + x as usize) * 4;
+                file.extend_from_slice(&[pixels[i + 2], pixels[i + 1], pixels[i]]);
+            }
+            for _ in 0..(row_padded - w as usize * 3) {
+                file.push(0);
+            }
+        }
+        std::fs::write(path, file).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(windows)]
+
+/// Fallback non-Windows: salin layar via perintah OS kalau ada.
+#[cfg(not(windows))]
+fn shot(path: &str) -> Result<(), String> {
+    // macOS: screencapture; Linux: coba grim/slurp/fallback.
+    #[cfg(target_os = "macos")]
+    let ok = std::process::Command::new("screencapture")
+        .arg("-x").arg(path).status().map(|s| s.success()).unwrap_or(false);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let ok = std::process::Command::new("import")
+        .arg("-window").arg("root").arg(path)
+        .status().map(|s| s.success()).unwrap_or(false);
+    if ok { Ok(()) } else { Err("perintah snapshot tidak tersedia".into()) }
 }
 
 /// Argumen CLI: semua nilai bisa disetel tanpa rebuild.
