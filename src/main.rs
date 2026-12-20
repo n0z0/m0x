@@ -28,6 +28,10 @@ static AUTO_KEY: AtomicBool = AtomicBool::new(false);
 /// Combo aktif: setiap nama = list tombol yang ditekan berurutan.
 static KEY_POOL: OnceLock<Vec<Vec<Key>>> = OnceLock::new();
 
+/// Tombol mouse yang dipakai saat auto-click (mis. Left+Right) —
+/// diset dari `--mouse` atau default hanya kiri.
+static MOUSE_POOL: OnceLock<Vec<Button>> = OnceLock::new();
+
 
 /// Konfigurasi runtime — bisa diubah lewat argumen CLI tanpa rebuild.
 #[derive(Clone)]
@@ -48,6 +52,8 @@ struct Config {
     duration_hours: u64,
     /// Nama tombol/combo untuk auto-key (kosong = pool default).
     keys: Vec<String>,
+    /// Tombol mouse untuk klik (l/r/m; kosong = hanya kiri).
+    mouse: Vec<Button>,
 }
 
 /// Kurva Bézier kubik: titik pada kurva untuk t di 0..=1.
@@ -327,7 +333,7 @@ fn jiggle(cfg: Config) {
                 if CLICK_CHANCE.load(Ordering::SeqCst) > 0
                     && rng.gen_ratio(1, CLICK_CHANCE.load(Ordering::SeqCst).max(2))
                 {
-                    let _ = enigo.button(Button::Left, Direction::Click);
+                    click_random(&mut enigo);
                     thread::sleep(Duration::from_millis(rng.gen_range(80..200)));
                 }
             }
@@ -344,7 +350,7 @@ fn jiggle(cfg: Config) {
                 && rng.gen_ratio(1, CLICK_CHANCE.load(Ordering::SeqCst).max(2))
             {
                 thread::sleep(Duration::from_millis(rng.gen_range(100..400)));
-                let _ = enigo.button(Button::Left, Direction::Click);
+                click_random(&mut enigo);
             }
 
             // Tekan tombol acak kalau auto-key aktif.
@@ -398,6 +404,10 @@ fn parse_args(args: &[String]) -> Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(default)
     };
+    // --mouse: daftar tombol dipisah koma, mis. --mouse "l,r".
+    let mouse = get(args, "--mouse")
+        .map(|v| parse_mouse(&v))
+        .unwrap_or_default();
     // --keys: daftar dipisah koma, mis. --keys "a,ctrl+s,f5"
     let keys = get(args, "--keys")
         .map(|v| {
@@ -416,7 +426,34 @@ fn parse_args(args: &[String]) -> Config {
         click_chance: i(args, "--clicks", 0) as u32,
         duration_hours: i(args, "--duration", 0),
         keys,
+        mouse,
     }
+}
+
+/// Parse daftar tombol mouse: "l", "r", "m" (atau left/right/middle),
+/// dipisah koma. Hasil dijamin tidak kosong kalau input tidak kosong.
+fn parse_mouse(spec: &str) -> Vec<Button> {
+    let mut buttons = Vec::new();
+    for part in spec.split(',') {
+        match part.trim().to_lowercase().as_str() {
+            "l" | "left" => buttons.push(Button::Left),
+            "r" | "right" => buttons.push(Button::Right),
+            "m" | "middle" => buttons.push(Button::Middle),
+            other => {
+                if !other.is_empty() {
+                    eprintln!("m0x: tombol mouse '{other}' tidak dikenal, dilewati");
+                }
+            }
+        }
+    }
+    buttons
+}
+
+/// Klik dengan tombol acak dari MOUSE_POOL (default: kiri).
+fn click_random(enigo: &mut Enigo) {
+    let pool = MOUSE_POOL.get().map(|v| v.as_slice()).unwrap_or([Button::Left].as_slice());
+    let btn = pool[rand::thread_rng().gen_range(0..pool.len())];
+    let _ = enigo.button(btn, Direction::Click);
 }
 
 /// Setel status auto-click: `--clicks` di CLI jadi nilai awal; kalau 0,
@@ -609,12 +646,23 @@ fn setup_keys(cfg: &Config) {
     }
 }
 
+/// Siapkan pool tombol mouse dari `--mouse` (default: hanya kiri).
+fn setup_mouse(cfg: &Config) {
+    let buttons = if cfg.mouse.is_empty() {
+        vec![Button::Left]
+    } else {
+        cfg.mouse.clone()
+    };
+    let _ = MOUSE_POOL.set(buttons);
+}
+
 #[cfg(windows)]
 fn main() {
     let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
     CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
     set_auto_click(cfg.click_chance > 0);
     setup_keys(&cfg);
+    setup_mouse(&cfg);
     #[cfg(windows)]
     set_auto_key(false);
     thread::spawn(move || jiggle(cfg));
@@ -627,5 +675,6 @@ fn main() {
     CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
     set_auto_click(cfg.click_chance > 0);
     setup_keys(&cfg);
+    setup_mouse(&cfg);
     jiggle(cfg);
 }

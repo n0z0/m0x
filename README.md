@@ -79,12 +79,14 @@ Semua parameter bisa disetel lewat argumen CLI (tanpa rebuild), misal dari short
 | `--clicks`         | 0       | Peluang klik kiri (1 dari N; 0 = mati)      |
 | `--duration`       | 0       | Berhenti setelah N jam (0 = selamanya)      |
 | `--keys`           | (default pool) | Tombol/combo untuk *Auto key*, pisah koma — mis. `a,ctrl+s,f5` |
+| `--mouse`          | `l`       | Tombol mouse untuk klik: `l`, `r`, `m` dipisah koma — mis. `--mouse "l,r"` |
 
 Contoh:
 
 ```sh
 m0x --interval-min 8000 --interval-max 25000 --clicks 8
 m0x --keys "ctrl+s,a,space,f5"   # tombol yang dipakai Auto key (combo dengan +)
+m0x --mouse "l,r"                # klik acak kiri/kanan (tambah m untuk tengah)
 ```
 
 Tombol yang didukung: huruf a–z, angka 0–9, F1–F24, `ctrl`, `alt`, `shift`, `tab`, `enter`, `esc`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, panah, dan karakter Unicode. Combo seperti `ctrl+s` = tekan bersama lalu lepas.
