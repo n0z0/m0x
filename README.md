@@ -114,7 +114,7 @@ beri skrip aksi via `--run` (aksi dipisah `;`), m0x menjalankannya lalu keluar.
 | `scroll N` | Scroll N langkah (negatif = naik) |
 | `sleep ms` | Jeda N milidetik |
 | `open url/aplikasi` | Buka lewat browser/shell |
-| `shot [file.webp]` | Potret layar WebP (ringan, default nama ber-timestamp) — agent bisa "melihat" desktop |
+| `shot [file.webp] [max_width]` | Potret layar WebP (ringan, default nama ber-timestamp) — `max_width` opsional untuk downscale agar hemat token |
 | `pos` | Cetak posisi kursor `cursor: x,y` |
 
 Contoh — buka Google Colab dan jaga sesinya tetap hidup:
@@ -133,6 +133,12 @@ membaca gambar hasil potret, menentukan koordinat, lalu mengkliknya:
 m0x --run "shot lihat.webp"          # agent membaca lihat.webp, pilih koordinat
 m0x --run "move 683,400; click"     # klik di koordinat itu
 m0x --run "pos"                     # cek posisi kursor saat ini
+```
+
+Mau gambar lebih hemat token (resolusi lebih kecil)? Tambahkan lebar maksimal:
+
+```sh
+m0x --run "shot lihat.webp 1024"     # di-downscale ke lebar 1024 px
 ```
 
 ## Dependencies

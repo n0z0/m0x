@@ -456,8 +456,9 @@ enum Action {
     Sleep(u64),
     /// Buka aplikasi/URL lewat shell.
     Open(String),
-    /// Potret layar ke BMP (agar agent bisa "melihat" desktop).
-    Shot(Option<String>),
+    /// Potret layar ke WebP (agar agent bisa "melihat" desktop),
+    /// opsional diperkecil ke `max_width` piksel agar hemat token.
+    Shot(Option<String>, Option<u32>),
     /// Cetak posisi kursor saat ini ke stdout.
     Pos,
 }
@@ -489,9 +490,12 @@ fn parse_action(line: &str) -> Option<Action> {
         "scroll" => Some(Action::Scroll(rest.parse().ok()?)),
         "sleep" | "wait" => Some(Action::Sleep(rest.parse().ok()?)),
         "open" if !rest.is_empty() => Some(Action::Open(rest.to_string())),
-        "shot" | "screenshot" => Some(Action::Shot(
-            if rest.is_empty() { None } else { Some(rest.to_string()) },
-        )),
+        "shot" | "screenshot" => {
+            let mut tok = rest.split_whitespace();
+            let path = tok.next().filter(|s| !s.is_empty()).map(str::to_string);
+            let max_width = tok.next().and_then(|s| s.parse().ok());
+            Some(Action::Shot(path, max_width))
+        }
         "pos" | "where" => Some(Action::Pos),
         _ => None,
     }
@@ -550,7 +554,7 @@ fn run_script(cfg: &Config, script: &str) {
                     println!("cursor: {x},{y}");
                 }
             }
-            Action::Shot(path) => {
+            Action::Shot(path, max_width) => {
                 // Windows menulis WebP via crate webp; fallback OS cuma bisa PNG.
                 #[cfg(windows)]
                 let ext = "webp";
@@ -563,7 +567,7 @@ fn run_script(cfg: &Config, script: &str) {
                         .unwrap_or(0),
                     ext);
                 let path = path.unwrap_or(default);
-                match shot(&path) {
+                match shot(&path, max_width) {
                     Ok(()) => println!("shot: {path}"),
                     Err(e) => eprintln!("m0x: shot gagal: {e}"),
                 }
@@ -594,7 +598,7 @@ fn run_script(cfg: &Config, script: &str) {
 
 /// Potret layar utama → file WebP (ringan, gampang dibaca model AI).
 #[cfg(windows)]
-fn shot(path: &str) -> Result<(), String> {
+fn shot(path: &str, max_width: Option<u32>) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
     use windows_sys::Win32::UI::WindowsAndMessaging::{SM_CXSCREEN, SM_CYSCREEN};
     use windows_sys::Win32::Graphics::Gdi::*;
@@ -646,14 +650,30 @@ fn shot(path: &str) -> Result<(), String> {
             rgba.push(255);   // A
         }
         let enc = webp::Encoder::from_rgba(&rgba, w as u32, h as u32);
-        let lossy = enc.encode(80.0); // kualitas cukup untuk dibaca model
+        let mut lossy = enc.encode(80.0); // kualitas cukup untuk dibaca model
+        // Downscale bila diminta: decode WebP, resize dengan `image`, tulis lagi.
+        if let Some(max_w) = max_width.filter(|mw| *mw > 0 && (*mw as i32) < w) {
+            let img = image::load_from_memory(&lossy[..])
+                .map_err(|e| e.to_string())?;
+            let ratio = max_w as f32 / w as f32;
+            let new_h = ((h as f32) * ratio).round().max(1.0) as u32;
+            let small = img.resize(max_w, new_h, image::imageops::FilterType::Lanczos3);
+            let small_rgb = small.to_rgb8();
+            let (sw, sh) = small_rgb.dimensions();
+            let mut small_rgba: Vec<u8> = Vec::with_capacity(small_rgb.len() as usize * 4);
+            for px in small_rgb.pixels() {
+                small_rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+            let enc2 = webp::Encoder::from_rgba(&small_rgba, sw, sh);
+            lossy = enc2.encode(80.0);
+        }
         std::fs::write(path, &lossy[..]).map_err(|e| e.to_string())
     }
 }
 
 /// Fallback non-Windows: salin layar via perintah OS kalau ada.
 #[cfg(not(windows))]
-fn shot(path: &str) -> Result<(), String> {
+fn shot(path: &str, _max_width: Option<u32>) -> Result<(), String> {
     // macOS: screencapture; Linux: coba grim/slurp/fallback.
     #[cfg(target_os = "macos")]
     let ok = std::process::Command::new("screencapture")

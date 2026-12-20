@@ -1,6 +1,6 @@
 [package]
 name = "m0x"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Menggerakkan mouse secara acak agar web tidak mendeteksi bot (idle/session timeout)"
 
@@ -8,6 +8,7 @@ description = "Menggerakkan mouse secara acak agar web tidak mendeteksi bot (idl
 rand = "0.8"
 enigo = "0.6"
 webp = "0.3.1"
+image = { version = "0.25", default-features = false, features = ["webp"] }
 
 [build-dependencies]
 winres = "0.1"
