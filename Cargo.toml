@@ -1,8 +1,9 @@
 [package]
 name = "m0x"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
-description = "Menggerakkan mouse secara acak agar web tidak mendeteksi bot (idle/session timeout)"
+license = "GPL-3.0"
+description = "Tool agent desktop (mouse, keyboard, layar) + penjaga sesi browser; Windows/Linux/macOS"
 
 [dependencies]
 rand = "0.8"

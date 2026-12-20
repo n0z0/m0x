@@ -93,6 +93,21 @@ jobs:
           tar czf "dist/m0x-$ver-${{ matrix.name }}.tar.gz" "$stage"
           rm -rf "$stage"
 
+      - name: Checksum sha256
+        shell: pwsh
+        run: |
+          Get-ChildItem dist/* | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Set-Content -NoNewline "$($_.FullName).sha256"
+          }
+
+      - name: Checksum sha256 (unix)
+        if: matrix.archive == 'tgz'
+        run: |
+          for f in dist/*; do
+            sha256sum "$f" | awk -v n="$(basename "$f")" '{print $1"  "n}' > "$f.sha256"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: m0x-${{ matrix.name }}

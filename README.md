@@ -44,11 +44,14 @@ Installer langsung memasang dan **menjalankan** `m0x` (berhenti dengan `Ctrl+C`)
 
 Unduh artifact dari [halaman Release](https://github.com/n0z0/m0x/releases/latest):
 
-| OS               | Artifact                        |
-| ---------------- | ------------------------------- |
-| Windows x86_64   | `m0x-<ver>-windows-x86_64.zip`  |
-| Linux x86_64     | `m0x-<ver>-linux-x86_64.tar.gz` |
-| macOS ARM64      | `m0x-<ver>-macos-aarch64.tar.gz`|
+| OS               | Artifact                        | Checksum |
+| ---------------- | ------------------------------- | -------- |
+| Windows x86_64   | `m0x-<ver>-windows-x86_64.zip`  | `.zip.sha256` |
+| Linux x86_64     | `m0x-<ver>-linux-x86_64.tar.gz` | `.tar.gz.sha256` |
+| macOS ARM64      | `m0x-<ver>-macos-aarch64.tar.gz`| `.tar.gz.sha256` |
+
+Setiap artifact disertai file `.sha256` di release yang sama (berisi
+`<hash>  <nama-file>`), jadi agent bisa memverifikasi unduhan sendiri.
 
 Ekstrak lalu jalankan `m0x.exe` (Windows) atau `./m0x` (Linux/macOS).
 
@@ -160,4 +163,4 @@ Bisa juga memicu manual dengan push tag: `git tag v0.3.0 && git push origin v0.3
 
 ## Lisensi
 
-MIT / bebas dipakai.
+GPL-3.0 — lihat [LICENSE](LICENSE).
