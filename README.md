@@ -14,6 +14,10 @@ Alat kontrol **mouse & keyboard** untuk Windows/Linux/macOS, ditulis dengan Rust
 
 Semua nilai interval, jarak, dan peluang dibuat **acak** agar pola tidak pernah persis sama. Mode ini murni untuk menjaga sesi tetap hidup — kontrol penuh lewat CLI ada di [Mode Agent](#mode-agent-tool) di bawah.
 
+Jiggler juga memakai **jangkar**: posisi kursor saat mulai direkam, dan kalau
+kursor menyimpang jauh (> 250 px) ia ditarik kembali — jadi klik-klik acak
+tetap jatuh di area kerja (mis. browser Colab), bukan melayang ke taskbar.
+
 ## Cara install
 
 ### One-line installer (disarankan)

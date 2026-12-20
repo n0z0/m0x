@@ -315,7 +315,20 @@ fn jiggle_with(cfg: Config, limit: Option<Duration>) {
     let mut enigo = Enigo::new(&Settings::default()).expect("gagal membuat Enigo");
     let started = Instant::now();
 
+    // Jangkar: posisi kursor saat jiggle mulai. Semua gerakan jiggler
+    // relatif, jadi tanpa jangkar kursor akan melayang (mis. sampai ke
+    // taskbar) dan klik-klik nyasar jatuh di luar area yang diinginkan.
+    let anchor = enigo.location().ok();
+
     loop {
+        // Kalau kursor menyimpang jauh dari jangkar (> 250 px), tarik kembali.
+        if let Some((ax, ay)) = anchor {
+            let (cx, cy) = enigo.location().unwrap_or((ax, ay));
+            if (cx - ax).abs() + (cy - ay).abs() > 250 {
+                move_curve(&mut enigo, (ax - cx) as f32, (ay - cy) as f32);
+                thread::sleep(Duration::from_millis(rng.gen_range(150..400)));
+            }
+        }
         if limit.map(|l| started.elapsed() >= l).unwrap_or(false)
             || (cfg.duration_hours > 0
                 && started.elapsed() >= Duration::from_secs(cfg.duration_hours * 3600))
