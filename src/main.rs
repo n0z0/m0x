@@ -104,6 +104,38 @@ fn move_curve(enigo: &mut Enigo, dx: f32, dy: f32) {
 /// angka (0..9, NumRow), F1..F24, nama-nama umum (ctrl, alt, shift,
 /// tab, enter, esc, space, panah, home, end, pageup/down, delete, dll).
 fn parse_key(name: &str) -> Option<Key> {
+    // Huruf & angka: Key::A..Z / Key::Num0..9 hanya ada di Windows;
+    // di OS lain pakai Key::Unicode yang dipetakan lewat layout keyboard.
+    #[cfg(not(windows))]
+    {
+        let lower = name.to_lowercase();
+        match special_key(&lower) {
+            Some(k) => Some(k),
+            None if lower.len() == 1 => {
+                let c = lower.chars().next().unwrap();
+                if c.is_ascii_alphanumeric() {
+                    Some(Key::Unicode(c))
+                } else {
+                    None
+                }
+            }
+            None => {
+                let mut chars = lower.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if c.is_ascii_alphanumeric() => Some(Key::Unicode(c)),
+                    _ => None,
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        parse_key_windows(name)
+    }
+}
+
+#[cfg(windows)]
+fn parse_key_windows(name: &str) -> Option<Key> {
     match name.to_lowercase().as_str() {
         "a" => Some(Key::A), "b" => Some(Key::B), "c" => Some(Key::C),
         "d" => Some(Key::D), "e" => Some(Key::E), "f" => Some(Key::F),
@@ -118,6 +150,25 @@ fn parse_key(name: &str) -> Option<Key> {
         "3" => Some(Key::Num3), "4" => Some(Key::Num4), "5" => Some(Key::Num5),
         "6" => Some(Key::Num6), "7" => Some(Key::Num7), "8" => Some(Key::Num8),
         "9" => Some(Key::Num9),
+        _ => {
+            let lower = name.to_lowercase();
+            special_key(&lower).or_else(|| {
+                let mut chars = lower.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if c.is_alphanumeric() => {
+                        Some(Key::Unicode(c.to_ascii_lowercase()))
+                    }
+                    _ => None,
+                }
+            })
+        }
+    }
+}
+
+/// Tombol non-alfanumerik yang didukung di semua OS (huruf/angka/F dipisah).
+#[cfg(not(windows))]
+fn special_key(name: &str) -> Option<Key> {
+    match name {
         "ctrl" | "control" => Some(Key::Control),
         "alt" => Some(Key::Alt),
         "shift" => Some(Key::Shift),
@@ -136,34 +187,53 @@ fn parse_key(name: &str) -> Option<Key> {
         "down" | "downarrow" => Some(Key::DownArrow),
         "left" | "leftarrow" => Some(Key::LeftArrow),
         "right" | "rightarrow" => Some(Key::RightArrow),
-        _ => {
-            // F1..F24 dan karakter Unicode apa pun.
-            let lower = name.to_lowercase();
-            if let Some(n) = lower.strip_prefix('f') {
-                if let Ok(n) = n.parse::<u8>() {
-                    return match n {
-                        1 => Some(Key::F1), 2 => Some(Key::F2), 3 => Some(Key::F3),
-                        4 => Some(Key::F4), 5 => Some(Key::F5), 6 => Some(Key::F6),
-                        7 => Some(Key::F7), 8 => Some(Key::F8), 9 => Some(Key::F9),
-                        10 => Some(Key::F10), 11 => Some(Key::F11),
-                        12 => Some(Key::F12), 13 => Some(Key::F13),
-                        14 => Some(Key::F14), 15 => Some(Key::F15),
-                        16 => Some(Key::F16), 17 => Some(Key::F17),
-                        18 => Some(Key::F18), 19 => Some(Key::F19),
-                        20 => Some(Key::F20), 21 => Some(Key::F21),
-                        22 => Some(Key::F22), 23 => Some(Key::F23),
-                        24 => Some(Key::F24),
-                        _ => None,
-                    };
-                }
-            }
-            let mut chars = name.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) if c.is_alphanumeric() => Some(Key::Unicode(c.to_ascii_lowercase())),
-                _ => None,
-            }
-        }
+        _ => f_key(name),
     }
+}
+
+/// Tombol non-alfanumerik untuk Windows (selain F1..F24).
+#[cfg(windows)]
+fn special_key(name: &str) -> Option<Key> {
+    match name {
+        "ctrl" | "control" => Some(Key::Control),
+        "alt" => Some(Key::Alt),
+        "shift" => Some(Key::Shift),
+        "tab" => Some(Key::Tab),
+        "enter" | "return" => Some(Key::Return),
+        "esc" | "escape" => Some(Key::Escape),
+        "space" => Some(Key::Space),
+        "backspace" => Some(Key::Backspace),
+        "delete" | "del" => Some(Key::Delete),
+        "insert" | "ins" => Some(Key::Insert),
+        "home" => Some(Key::Home),
+        "end" => Some(Key::End),
+        "pageup" | "pgup" => Some(Key::PageUp),
+        "pagedown" | "pgdn" => Some(Key::PageDown),
+        "up" | "uparrow" => Some(Key::UpArrow),
+        "down" | "downarrow" => Some(Key::DownArrow),
+        "left" | "leftarrow" => Some(Key::LeftArrow),
+        "right" | "rightarrow" => Some(Key::RightArrow),
+        _ => f_key(name),
+    }
+}
+
+/// F1..F24 di semua OS.
+fn f_key(name: &str) -> Option<Key> {
+    let n = name.strip_prefix('f').and_then(|n| n.parse::<u8>().ok())?;
+    Some(match n {
+        1 => Key::F1, 2 => Key::F2, 3 => Key::F3,
+        4 => Key::F4, 5 => Key::F5, 6 => Key::F6,
+        7 => Key::F7, 8 => Key::F8, 9 => Key::F9,
+        10 => Key::F10, 11 => Key::F11,
+        12 => Key::F12, 13 => Key::F13,
+        14 => Key::F14, 15 => Key::F15,
+        16 => Key::F16, 17 => Key::F17,
+        18 => Key::F18, 19 => Key::F19,
+        20 => Key::F20, 21 => Key::F21,
+        22 => Key::F22, 23 => Key::F23,
+        24 => Key::F24,
+        _ => return None,
+    })
 }
 
 /// Parse satu entri pool: "ctrl+s" atau "ctrl+shift+s" → list Key.
