@@ -3,12 +3,23 @@
 
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Mouse, Settings};
 use rand::Rng;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 /// Flag jeda/lanjut, dikendalikan dari ikon tray.
 static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Flag auto-click: item menu tray "Auto click" (centang = klik kiri aktif).
+static AUTO_CLICK: AtomicBool = AtomicBool::new(false);
+
+/// Peluang klik efektif saat runtime — sinkron dengan flag AUTO_CLICK,
+/// dihitung ulang tiap kali item menu di-klik.
+static CLICK_CHANCE: AtomicU32 = AtomicU32::new(0);
+
+/// Nilai `--clicks` dari CLI: peluang default saat auto-click diaktifkan
+/// lewat menu tray.
+static CLI_CLICKS: AtomicU32 = AtomicU32::new(0);
 
 /// Konfigurasi runtime — bisa diubah lewat argumen CLI tanpa rebuild.
 #[derive(Clone, Copy)]
@@ -120,7 +131,9 @@ fn jiggle(cfg: Config) {
                     * if rng.gen::<bool>() { 1.0 } else { -1.0 };
                 move_curve(&mut enigo, shift_x, shift_y);
                 thread::sleep(Duration::from_millis(rng.gen_range(60..250)));
-                if cfg.click_chance > 0 && rng.gen_ratio(1, cfg.click_chance.max(2)) {
+                if CLICK_CHANCE.load(Ordering::SeqCst) > 0
+                    && rng.gen_ratio(1, CLICK_CHANCE.load(Ordering::SeqCst).max(2))
+                {
                     let _ = enigo.button(Button::Left, Direction::Click);
                     thread::sleep(Duration::from_millis(rng.gen_range(80..200)));
                 }
@@ -134,7 +147,9 @@ fn jiggle(cfg: Config) {
                 rng.gen_range(cfg.dist_min..=cfg.dist_max) * if rng.gen::<bool>() { 1.0 } else { -1.0 };
             move_curve(&mut enigo, shift_x, shift_y);
 
-            if cfg.click_chance > 0 && rng.gen_ratio(1, cfg.click_chance.max(2)) {
+            if CLICK_CHANCE.load(Ordering::SeqCst) > 0
+                && rng.gen_ratio(1, CLICK_CHANCE.load(Ordering::SeqCst).max(2))
+            {
                 thread::sleep(Duration::from_millis(rng.gen_range(100..400)));
                 let _ = enigo.button(Button::Left, Direction::Click);
             }
@@ -195,10 +210,24 @@ fn parse_args(args: &[String]) -> Config {
     }
 }
 
+/// Setel status auto-click: `--clicks` di CLI jadi nilai awal; kalau 0,
+/// item menu tray bisa mengaktifkannya (peluang default 1 dari 4).
+fn set_auto_click(on: bool) {
+    AUTO_CLICK.store(on, Ordering::SeqCst);
+    CLICK_CHANCE.store(
+        if on {
+            CLI_CLICKS.load(Ordering::SeqCst).max(4)
+        } else {
+            0
+        },
+        Ordering::SeqCst,
+    );
+}
+
 /// Ikon tray Windows: klik kiri/kanan membuka menu "Jeda/Lanjutkan" dan "Keluar".
 #[cfg(windows)]
 mod tray {
-    use super::PAUSED;
+    use super::{set_auto_click, AUTO_CLICK, PAUSED};
     use std::sync::atomic::Ordering;
     use windows_sys::core::{w, PCWSTR};
     use windows_sys::Win32::Foundation::*;
@@ -209,6 +238,7 @@ mod tray {
     static mut TRAY_HWND: HWND = std::ptr::null_mut();
     const WM_TRAY: u32 = WM_USER + 1;
     const ID_TOGGLE: usize = 1;
+    const ID_CLICK: usize = 3;
     const ID_EXIT: usize = 2;
 
     fn tip_text() -> String {
@@ -255,6 +285,12 @@ mod tray {
                         w!("Jeda")
                     };
                     AppendMenuW(menu, MF_STRING, ID_TOGGLE, label);
+                    let click_flags = if AUTO_CLICK.load(Ordering::SeqCst) {
+                        MF_STRING | MF_CHECKED
+                    } else {
+                        MF_STRING
+                    };
+                    AppendMenuW(menu, click_flags, ID_CLICK, w!("Auto click"));
                     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
                     AppendMenuW(menu, MF_STRING, ID_EXIT, w!("Keluar"));
 
@@ -276,6 +312,9 @@ mod tray {
                         ID_TOGGLE => {
                             PAUSED.fetch_xor(true, Ordering::SeqCst);
                             refresh_tip();
+                        }
+                        ID_CLICK => {
+                            set_auto_click(!AUTO_CLICK.load(Ordering::SeqCst));
                         }
                         ID_EXIT => {
                             Shell_NotifyIconW(NIM_DELETE, &nid());
@@ -331,6 +370,8 @@ mod tray {
 #[cfg(windows)]
 fn main() {
     let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
+    CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
+    set_auto_click(cfg.click_chance > 0);
     thread::spawn(move || jiggle(cfg));
     tray::run();
 }
@@ -338,5 +379,7 @@ fn main() {
 #[cfg(not(windows))]
 fn main() {
     let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
+    CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
+    set_auto_click(cfg.click_chance > 0);
     jiggle(cfg);
 }

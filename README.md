@@ -62,7 +62,7 @@ target\release\m0x.exe   # Windows
 
 ### Cara mematikan
 
-- **Windows**: klik kiri/kanan **ikon tray** di taskbar → menu *Jeda / Lanjutkan* atau *Keluar*.
+- **Windows**: klik kiri/kanan **ikon tray** di taskbar → menu *Jeda / Lanjutkan*, *Auto click* (centang untuk klik kiri aktif), atau *Keluar*.
 - **Linux/macOS**: `Ctrl+C` di terminal.
 
 ## Kustomisasi
