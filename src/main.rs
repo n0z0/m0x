@@ -32,6 +32,10 @@ static KEY_POOL: OnceLock<Vec<Vec<Key>>> = OnceLock::new();
 /// diset dari `--mouse` atau default hanya kiri.
 static MOUSE_POOL: OnceLock<Vec<Button>> = OnceLock::new();
 
+/// Titik koordinat absolut (x, y) tujuan — diset dari `--points`;
+/// kalau kosong, m0x bergerak relatif seperti sebelumnya.
+static POINTS: OnceLock<Vec<(i32, i32)>> = OnceLock::new();
+
 
 /// Konfigurasi runtime — bisa diubah lewat argumen CLI tanpa rebuild.
 #[derive(Clone)]
@@ -54,6 +58,8 @@ struct Config {
     keys: Vec<String>,
     /// Tombol mouse untuk klik (l/r/m; kosong = hanya kiri).
     mouse: Vec<Button>,
+    /// Titik koordinat absolut tujuan klik/scroll (kosong = relatif).
+    points: Vec<(i32, i32)>,
 }
 
 /// Kurva Bézier kubik: titik pada kurva untuk t di 0..=1.
@@ -319,6 +325,43 @@ fn jiggle(cfg: Config) {
         };
         thread::sleep(Duration::from_millis(wait));
 
+        // Mode titik absolut: bergerak ke titik acak dari --points,
+        // lalu klik/scroll di sana.
+        if !POINTS.get().map(|v| v.is_empty()).unwrap_or(true) {
+            let pts = POINTS.get().unwrap();
+            let &(px, py) = &pts[rng.gen_range(0..pts.len())];
+            // Jitter kecil di sekitar titik supaya tidak persis diam.
+            let jx = rng.gen_range(-(cfg.dist_min * 0.3) as i32..=(cfg.dist_min * 0.3) as i32);
+            let jy = rng.gen_range(-(cfg.dist_min * 0.3) as i32..=(cfg.dist_min * 0.3) as i32);
+
+            let (cx, cy) = enigo.location().unwrap_or((0, 0));
+            let (dx, dy) = ((px + jx - cx) as f32, (py + jy - cy) as f32);
+            if dx.abs() > 1.0 || dy.abs() > 1.0 {
+                move_curve(&mut enigo, dx, dy);
+            }
+
+            thread::sleep(Duration::from_millis(rng.gen_range(100..400)));
+            if CLICK_CHANCE.load(Ordering::SeqCst) > 0
+                && rng.gen_ratio(1, CLICK_CHANCE.load(Ordering::SeqCst).max(2))
+            {
+                click_random(&mut enigo);
+                thread::sleep(Duration::from_millis(rng.gen_range(80..200)));
+            }
+            if AUTO_KEY.load(Ordering::SeqCst) {
+                press_random_combo(&mut enigo);
+            }
+            // Scroll di titik yang sama.
+            if cfg.scroll_chance > 0 && rng.gen_ratio(1, cfg.scroll_chance.max(2)) {
+                let clicks = rng.gen_range(1..5);
+                for _ in 0..clicks {
+                    let wheel = rng.gen_range(1..3);
+                    let _ = enigo.scroll(wheel, Axis::Vertical);
+                    thread::sleep(Duration::from_millis(rng.gen_range(120..350)));
+                }
+            }
+            continue;
+        }
+
         if rng.gen_ratio(1, 4) {
             // Burst: 3–6 gerakan kecil beruntun, cepat, di area kecil —
             // seperti orang menggerakkan mouse sambil "memilih-milih".
@@ -404,6 +447,18 @@ fn parse_args(args: &[String]) -> Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(default)
     };
+    // --points: titik "x,y;x,y;..." — m0x bergerak ke titik acak
+    // lalu klik/scroll di sana.
+    let points = get(args, "--points")
+        .map(|v| {
+            v.split(';')
+                .filter_map(|pt| {
+                    let mut it = pt.split(',');
+                    Some((it.next()?.trim().parse().ok()?, it.next()?.trim().parse().ok()?))
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     // --mouse: daftar tombol dipisah koma, mis. --mouse "l,r".
     let mouse = get(args, "--mouse")
         .map(|v| parse_mouse(&v))
@@ -427,6 +482,7 @@ fn parse_args(args: &[String]) -> Config {
         duration_hours: i(args, "--duration", 0),
         keys,
         mouse,
+        points,
     }
 }
 
@@ -646,6 +702,11 @@ fn setup_keys(cfg: &Config) {
     }
 }
 
+/// Siapkan pool titik dari `--points` (default: kosong = mode relatif).
+fn setup_points(cfg: &Config) {
+    let _ = POINTS.set(cfg.points.clone());
+}
+
 /// Siapkan pool tombol mouse dari `--mouse` (default: hanya kiri).
 fn setup_mouse(cfg: &Config) {
     let buttons = if cfg.mouse.is_empty() {
@@ -663,6 +724,7 @@ fn main() {
     set_auto_click(cfg.click_chance > 0);
     setup_keys(&cfg);
     setup_mouse(&cfg);
+    setup_points(&cfg);
     #[cfg(windows)]
     set_auto_key(false);
     thread::spawn(move || jiggle(cfg));
@@ -676,5 +738,6 @@ fn main() {
     set_auto_click(cfg.click_chance > 0);
     setup_keys(&cfg);
     setup_mouse(&cfg);
+    setup_points(&cfg);
     jiggle(cfg);
 }
