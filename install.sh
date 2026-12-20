@@ -44,6 +44,12 @@ esac
 
 bindir="$HOME/.local/bin"
 mkdir -p "$bindir"
+
+# Hentikan m0x lama + hapus binary lama (di Linux menimpa binary yang
+# sedang jalan bisa gagal: "Text file busy").
+pkill -x m0x 2>/dev/null || true
+rm -f "$bindir/m0x"
+
 find "$tmp" -name 'm0x*' -type f -perm -u+x -exec cp {} "$bindir/m0x" \; 2>/dev/null   || find "$tmp" -name 'm0x*' -type f -exec cp {} "$bindir/m0x" \;
 chmod +x "$bindir/m0x"
 rm -rf "$tmp"

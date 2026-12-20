@@ -38,6 +38,14 @@ $url = "https://github.com/$repo/releases/download/$tag/$assetName"
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\m0x'
 New-Item -ItemType Directory -Force $dir | Out-Null
 
+# Hentikan m0x lama kalau sedang jalan (binary terkunci di Windows)
+# lalu hapus file lama supaya benar-benar bersih.
+Get-Process m0x -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+if (Test-Path (Join-Path $dir 'm0x.exe')) {
+    Remove-Item (Join-Path $dir 'm0x.exe') -Force
+}
+
 $zip = Join-Path $env:TEMP 'm0x.zip'
 Invoke-WebRequest $url -OutFile $zip -UseBasicParsing
 
