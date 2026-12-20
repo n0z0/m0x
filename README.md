@@ -100,6 +100,30 @@ Tombol yang didukung: huruf a–z, angka 0–9, F1–F24, `ctrl`, `alt`, `shift`
 Contoh untuk Google Colab/Kaggle: biarkan `--clicks` kecil (mis. 8) supaya sesekali ada klik —
 kedua layanan menghitung event input, dan pola burst + jeda panjang membuat aktivitas terlihat seperti manusia.
 
+## Mode Agent (tool)
+
+Selain jadi jiggler常驻, m0x bisa dipakai agent sebagai tool satu kali:
+beri skrip aksi via `--run` (aksi dipisah `;`), m0x menjalankannya lalu keluar.
+
+| Aksi | Arti |
+| --- | --- |
+| `move x,y` / `goto x,y` | Gerak mouse (kurva) ke koordinat absolut |
+| `click` / `click l\|r\|m` | Klik kiri (default) / kanan / tengah |
+| `type teks` | Ketik teks |
+| `key ctrl+s` | Tekan tombol/combo |
+| `scroll N` | Scroll N langkah (negatif = naik) |
+| `sleep ms` | Jeda N milidetik |
+| `open url/aplikasi` | Buka lewat browser/shell |
+
+Contoh — buka Google Colab dan jaga sesinya tetap hidup:
+
+```sh
+m0x --run "open https://colab.research.google.com; sleep 3000; scroll 2; click"
+```
+
+Setelah itu biarkan m0x jalan di latar (mode jiggler) supaya sesi browser
+Colab/Kaggle tidak putus — atau jalankan `--run` berkala dari agent.
+
 ## Dependencies
 
 - [`enigo`](https://crates.io/crates/enigo) — kontrol mouse lintas platform (Windows, Linux/X11, macOS)

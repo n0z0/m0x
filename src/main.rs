@@ -439,6 +439,127 @@ fn jiggle(cfg: Config) {
     }
 }
 
+/// Satu aksi dalam skrip `--run` (dipanggil agent / tool).
+#[derive(Debug)]
+enum Action {
+    /// Gerak relatif ke koordinat absolut.
+    Move(i32, i32),
+    /// Klik tombol (l/r/m; default kiri).
+    Click(Button),
+    /// Ketik teks.
+    Type(String),
+    /// Tekan combo tombol, mis. "ctrl+s".
+    Key(String),
+    /// Scroll vertikal若干 langkah (positif = turun).
+    Scroll(i32),
+    /// Jeda N ms.
+    Sleep(u64),
+    /// Buka aplikasi/URL lewat shell.
+    Open(String),
+}
+
+/// Parse satu baris aksi: "move 960,540", "click r", "type hello",
+/// "key ctrl+s", "scroll 3", "sleep 500", "open colab.research.google.com".
+fn parse_action(line: &str) -> Option<Action> {
+    let mut it = line.splitn(2, char::is_whitespace);
+    let cmd: &str = it.next()?.trim();
+    let rest: &str = it.next().unwrap_or("").trim();
+    match cmd.to_lowercase().as_str() {
+        "move" | "goto" => {
+            let mut xy = rest.split(',');
+            let x: i32 = xy.next()?.trim().parse().ok()?;
+            let y: i32 = xy.next()?.trim().parse().ok()?;
+            Some(Action::Move(x, y))
+        }
+        "click" => {
+            let btn = match rest.to_lowercase().as_str() {
+                "" | "l" | "left" => Button::Left,
+                "r" | "right" => Button::Right,
+                "m" | "middle" => Button::Middle,
+                _ => return None,
+            };
+            Some(Action::Click(btn))
+        }
+        "type" if !rest.is_empty() => Some(Action::Type(rest.to_string())),
+        "key" if !rest.is_empty() => Some(Action::Key(rest.to_string())),
+        "scroll" => Some(Action::Scroll(rest.parse().ok()?)),
+        "sleep" | "wait" => Some(Action::Sleep(rest.parse().ok()?)),
+        "open" if !rest.is_empty() => Some(Action::Open(rest.to_string())),
+        _ => None,
+    }
+}
+
+/// Jalankan skrip `--run` (dipisah `;`) lalu keluar. Dipakai agent
+/// sebagai tool: gerak klik ketik buka aplikasi, sinkron sampai selesai.
+fn run_script(cfg: &Config, script: &str) {
+    setup_gaya(cfg);
+    let mut enigo = Enigo::new(&Settings::default()).expect("gagal membuat Enigo");
+    let mut rng = rand::thread_rng();
+    for line in script.split(';') {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let action = match parse_action(line) {
+            Some(a) => a,
+            None => {
+                eprintln!("m0x: aksi tidak dikenal: '{line}'");
+                continue;
+            }
+        };
+        match action {
+            Action::Move(x, y) => {
+                let (cx, cy) = enigo.location().unwrap_or((0, 0));
+                move_curve(&mut enigo, (x - cx) as f32, (y - cy) as f32);
+                thread::sleep(Duration::from_millis(rng.gen_range(100..300)));
+            }
+            Action::Click(btn) => {
+                let _ = enigo.button(btn, Direction::Click);
+                thread::sleep(Duration::from_millis(rng.gen_range(80..200)));
+            }
+            Action::Type(text) => {
+                let _ = enigo.text(&text);
+            }
+            Action::Key(combo) => match parse_combo(&combo) {
+                Some(keys) => {
+                    for &k in keys.iter() {
+                        let _ = enigo.key(k, Direction::Press);
+                    }
+                    thread::sleep(Duration::from_millis(rng.gen_range(60..150)));
+                    for &k in keys.iter().rev() {
+                        let _ = enigo.key(k, Direction::Release);
+                    }
+                }
+                None => eprintln!("m0x: combo tidak dikenal: '{combo}'"),
+            },
+            Action::Scroll(n) => {
+                let _ = enigo.scroll(n, Axis::Vertical);
+                thread::sleep(Duration::from_millis(rng.gen_range(120..300)));
+            }
+            Action::Sleep(ms) => thread::sleep(Duration::from_millis(ms)),
+            Action::Open(target) => {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", &target])
+                        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                        .status();
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = std::process::Command::new("open").arg(&target).status();
+                }
+                #[cfg(all(unix, not(target_os = "macos")))]
+                {
+                    let _ = std::process::Command::new("xdg-open").arg(&target).status();
+                }
+                thread::sleep(Duration::from_millis(rng.gen_range(400..900)));
+            }
+        }
+    }
+}
+
 /// Argumen CLI: semua nilai bisa disetel tanpa rebuild.
 fn parse_args(args: &[String]) -> Config {
     fn get(args: &[String], flag: &str) -> Option<String> {
@@ -741,9 +862,22 @@ fn setup_mouse(cfg: &Config) {
     let _ = MOUSE_POOL.set(buttons);
 }
 
+/// Skrip `--run "..."` (None = mode biasa).
+fn run_script_arg(args: &[String]) -> Option<String> {
+    args.iter()
+        .position(|a| a == "--run")
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
 #[cfg(windows)]
 fn main() {
-    let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
+    let args = std::env::args().collect::<Vec<_>>();
+    if let Some(script) = run_script_arg(&args) {
+        let cfg = parse_args(&args);
+        run_script(&cfg, &script);
+        return;
+    }
+    let cfg = parse_args(&args);
     CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
     set_auto_click(cfg.click_chance > 0);
     setup_keys(&cfg);
@@ -758,7 +892,13 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
+    let args = std::env::args().collect::<Vec<_>>();
+    if let Some(script) = run_script_arg(&args) {
+        let cfg = parse_args(&args);
+        run_script(&cfg, &script);
+        return;
+    }
+    let cfg = parse_args(&args);
     CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
     set_auto_click(cfg.click_chance > 0);
     setup_keys(&cfg);
