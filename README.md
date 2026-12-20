@@ -1,15 +1,18 @@
 # m0x
 
-Aplikasi kecil berbasis Rust untuk Windows/Linux/macOS yang menjaga mouse **terus bergerak** (dan sesekali scroll), supaya halaman web tidak mendeteksi komputer ini sebagai *bot* / idle — misalnya agar sesi tidak hangus, video tidak di-pause, atau deteksi "masih di sana" tetap aktif.
+Alat kontrol **mouse & keyboard** untuk Windows/Linux/macOS, ditulis dengan Rust. Dua sisi:
 
-## Cara kerja
+1. **Tool agent** — kendalikan komputer lewat CLI: gerak kursor, klik, ketik, tekan tombol, scroll, buka aplikasi, dan lihat layar (`shot`). Cocok untuk agent yang perlu menjalankan aksi sinkron lalu membaca hasilnya.
+2. **Penjaga sesi (jiggler)** — jalan di latar menjaga mouse/keyboard tetap "hidup" supaya halaman web dan sesi browser (Colab, Kaggle, dsb.) tidak terputus karena idle.
+
+## Cara kerja (mode penjaga sesi)
 
 - Tiap **4–12 detik** (jeda acak), mouse digeser **kecil-kecil 15–90 px** — tetap di area browser.
-- Pergerakan mengikuti **kurva Bézier dengan easing ease-in-out** (lambat di awal/akhir, cepat di tengah, banyak langkah kecil) — meniru lintasan tangan manusia, bukan garis lurus kaku.
-- Sesekali melakukan gerakan "geser lalu balik" kecil, seperti refleks manusia.
-- Dengan peluang **1 dari 4**, melakukan **scroll** ke bawah 2–7 wheel dengan jarak & jeda acak, kadang diselingi balik 1–2 wheel ke atas seperti orang mengoreksi bacaan.
+- Pergerakan mengikuti **kurva Bézier dengan easing ease-in-out** (lambat di awal/akhir, cepat di tengah, banyak langkah kecil) — lintasan halus seperti gerakan tangan.
+- Sesekali melakukan gerakan "geser lalu balik" kecil.
+- Dengan peluang **1 dari 4**, melakukan **scroll** ke bawah 2–7 wheel dengan jarak & jeda acak, kadang diselingi balik 1–2 wheel ke atas.
 
-Semua nilai interval, jarak, dan peluang dibuat **acak** agar pola tidak pernah persis sama.
+Semua nilai interval, jarak, dan peluang dibuat **acak** agar pola tidak pernah persis sama. Mode ini murni untuk menjaga sesi tetap hidup — kontrol penuh lewat CLI ada di [Mode Agent](#mode-agent-tool) di bawah.
 
 ## Cara install
 
@@ -98,12 +101,12 @@ m0x --bend 0.8 --speed 1.5 --step-delay 30   # gaya gerakan: bengkok, detail, la
 Tombol yang didukung: huruf a–z, angka 0–9, F1–F24, `ctrl`, `alt`, `shift`, `tab`, `enter`, `esc`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, panah, dan karakter Unicode. Combo seperti `ctrl+s` = tekan bersama lalu lepas.
 
 Contoh untuk Google Colab/Kaggle: biarkan `--clicks` kecil (mis. 8) supaya sesekali ada klik —
-kedua layanan menghitung event input, dan pola burst + jeda panjang membuat aktivitas terlihat seperti manusia.
+kedua layanan menghitung event input.
 
 ## Mode Agent (tool)
 
-Selain jadi jiggler常驻, m0x bisa dipakai agent sebagai tool satu kali:
-beri skrip aksi via `--run` (aksi dipisah `;`), m0x menjalankannya lalu keluar.
+Mode utama m0x untuk agent: jalankan aksi lewat `--run` (aksi dipisah `;`),
+m0x menjalankannya lalu keluar — sinkron, hasilnya bisa dibaca dari stdout.
 
 | Aksi | Arti |
 | --- | --- |
@@ -123,7 +126,7 @@ Contoh — buka Google Colab dan jaga sesinya tetap hidup:
 m0x --run "open https://colab.research.google.com; sleep 3000; scroll 2; click"
 ```
 
-Setelah itu biarkan m0x jalan di latar (mode jiggler) supaya sesi browser
+Setelah itu biarkan m0x jalan di latar (mode penjaga sesi) supaya sesi browser
 Colab/Kaggle tidak putus — atau jalankan `--run` berkala dari agent.
 
 Loop "melihat lalu klik": agent memanggil `m0x --run "shot lihat.webp"`,
@@ -143,8 +146,9 @@ m0x --run "shot lihat.webp 1024"     # di-downscale ke lebar 1024 px
 
 ## Dependencies
 
-- [`enigo`](https://crates.io/crates/enigo) — kontrol mouse lintas platform (Windows, Linux/X11, macOS)
+- [`enigo`](https://crates.io/crates/enigo) — kontrol mouse & keyboard lintas platform (Windows, Linux/X11, macOS)
 - [`rand`](https://crates.io/crates/rand) — angka acak
+- [`webp`](https://crates.io/crates/webp) + [`image`](https://crates.io/crates/image) — potret layar format WebP + downscale
 
 ## Build & Release
 
