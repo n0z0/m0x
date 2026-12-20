@@ -122,6 +122,7 @@ m0x menjalankannya lalu keluar — sinkron, hasilnya bisa dibaca dari stdout.
 | `open url/aplikasi` | Buka lewat browser/shell |
 | `shot [file.webp] [max_width]` | Potret layar WebP (ringan, default nama ber-timestamp) — `max_width` opsional untuk downscale agar hemat token |
 | `pos` | Cetak posisi kursor `cursor: x,y` |
+| `jiggle [detik]` | Jalankan penjaga sesi (jiggler) — pola acak pakai parameter CLI (`--interval-*`, `--clicks`, dst.); tanpa argumen jalan terus sampai dihentikan |
 
 Contoh — buka Google Colab dan jaga sesinya tetap hidup:
 
@@ -129,8 +130,13 @@ Contoh — buka Google Colab dan jaga sesinya tetap hidup:
 m0x --run "open https://colab.research.google.com; sleep 3000; scroll 2; click"
 ```
 
-Setelah itu biarkan m0x jalan di latar (mode penjaga sesi) supaya sesi browser
-Colab/Kaggle tidak putus — atau jalankan `--run` berkala dari agent.
+Setelah itu biarkan penjaga sesi jalan supaya sesi browser Colab/Kaggle tidak
+putus. Jiggler bisa diminta langsung dari skrip agent (tanpa tray/mode kedua):
+
+```sh
+m0x --run "open https://colab.research.google.com; jiggle 600"  # 10 menit
+m0x --clicks 4 --run "jiggle"   # pola penuh dari parameter CLI, sampai dihentikan
+```
 
 Loop "melihat lalu klik": agent memanggil `m0x --run "shot lihat.webp"`,
 membaca gambar hasil potret, menentukan koordinat, lalu mengkliknya:

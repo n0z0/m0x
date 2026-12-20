@@ -310,14 +310,15 @@ fn press_random_combo(enigo: &mut Enigo) {
 /// aktivitas browser): ada "burst" — beberapa gerakan cepat beruntun di
 /// area kecil — lalu jeda panjang. Tidak pernah ritme yang sama dua kali,
 /// dan interval antar burst diacak lebar agar tidak tertebak.
-fn jiggle(cfg: Config) {
+fn jiggle_with(cfg: Config, limit: Option<Duration>) {
     let mut rng = rand::thread_rng();
     let mut enigo = Enigo::new(&Settings::default()).expect("gagal membuat Enigo");
     let started = Instant::now();
 
     loop {
-        if cfg.duration_hours > 0
-            && started.elapsed() >= Duration::from_secs(cfg.duration_hours * 3600)
+        if limit.map(|l| started.elapsed() >= l).unwrap_or(false)
+            || (cfg.duration_hours > 0
+                && started.elapsed() >= Duration::from_secs(cfg.duration_hours * 3600))
         {
             return;
         }
@@ -461,6 +462,8 @@ enum Action {
     Shot(Option<String>, Option<u32>),
     /// Cetak posisi kursor saat ini ke stdout.
     Pos,
+    /// Jalankan penjaga sesi (jiggler) — opsional berhenti setelah N detik.
+    Jiggle(Option<u64>),
 }
 
 /// Parse satu baris aksi: "move 960,540", "click r", "type hello",
@@ -497,6 +500,9 @@ fn parse_action(line: &str) -> Option<Action> {
             Some(Action::Shot(path, max_width))
         }
         "pos" | "where" => Some(Action::Pos),
+        "jiggle" => Some(Action::Jiggle(
+            rest.parse::<u64>().ok(),
+        )),
         _ => None,
     }
 }
@@ -553,6 +559,23 @@ fn run_script(cfg: &Config, script: &str) {
                 if let Ok((x, y)) = enigo.location() {
                     println!("cursor: {x},{y}");
                 }
+            }
+            Action::Jiggle(seconds) => {
+                // Jiggler dikendalikan agent: jalankan sesuai parameter CLI
+                // (--interval-*, --dist-*, --clicks, --scroll-chance, dst.),
+                // berhenti setelah N detik kalau diminta.
+                let limit = seconds.map(Duration::from_secs);
+                println!("jiggle: mulai{}", match seconds {
+                    Some(s) => format!(" selama {s}s"),
+                    None => " (selamanya, Ctrl+C untuk berhenti)".to_string(),
+                });
+                let mut sub = cfg.clone();
+                // Di dalam --run tidak ada tray; pakai pengaturan CLI langsung.
+                sub.click_chance = cfg.click_chance;
+                sub.scroll_chance = cfg.scroll_chance;
+                set_auto_click(sub.click_chance > 0);
+                jiggle_with(sub, limit);
+                println!("jiggle: selesai");
             }
             Action::Shot(path, max_width) => {
                 // Windows menulis WebP via crate webp; fallback OS cuma bisa PNG.
@@ -1011,7 +1034,7 @@ fn main() {
     setup_gaya(&cfg);
     #[cfg(windows)]
     set_auto_key(false);
-    thread::spawn(move || jiggle(cfg));
+    thread::spawn(move || jiggle_with(cfg, None));
     tray::run();
 }
 
@@ -1030,5 +1053,5 @@ fn main() {
     setup_mouse(&cfg);
     setup_points(&cfg);
     setup_gaya(&cfg);
-    jiggle(cfg);
+    jiggle_with(cfg, None);
 }
