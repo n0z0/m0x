@@ -81,6 +81,9 @@ Semua parameter bisa disetel lewat argumen CLI (tanpa rebuild), misal dari short
 | `--keys`           | (default pool) | Tombol/combo untuk *Auto key*, pisah koma — mis. `a,ctrl+s,f5` |
 | `--mouse`          | `l`       | Tombol mouse untuk klik: `l`, `r`, `m` dipisah koma — mis. `--mouse "l,r"` |
 | `--points`         | (relatif) | Koordinat absolut tujuan: `"x,y;x,y"` — m0x bergerak ke titik acak lalu klik/scroll di sana |
+| `--bend`           | 0.4       | Kelengkungan kurva gerakan (0 = lurus, makin besar makin bengkok) |
+| `--speed`          | 0.9       | Kepadatan langkah: langkah per piksel (besar = lebih banyak langkah / lebih detail & lambat) |
+| `--step-delay`     | 15 ms     | Jeda dasar antar langkah mouse (besar = gerakan lebih lambat) |
 
 Contoh:
 
@@ -89,6 +92,7 @@ m0x --interval-min 8000 --interval-max 25000 --clicks 8
 m0x --keys "ctrl+s,a,space,f5"   # tombol yang dipakai Auto key (combo dengan +)
 m0x --mouse "l,r"                # klik acak kiri/kanan (tambah m untuk tengah)
 m0x --points "960,540;400,300"   # gerak & klik/scroll di titik-titik itu
+m0x --bend 0.8 --speed 1.5 --step-delay 30   # gaya gerakan: bengkok, detail, lambat
 ```
 
 Tombol yang didukung: huruf a–z, angka 0–9, F1–F24, `ctrl`, `alt`, `shift`, `tab`, `enter`, `esc`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, panah, dan karakter Unicode. Combo seperti `ctrl+s` = tekan bersama lalu lepas.

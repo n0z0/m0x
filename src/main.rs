@@ -36,6 +36,9 @@ static MOUSE_POOL: OnceLock<Vec<Button>> = OnceLock::new();
 /// kalau kosong, m0x bergerak relatif seperti sebelumnya.
 static POINTS: OnceLock<Vec<(i32, i32)>> = OnceLock::new();
 
+/// Gaya gerakan (bend, density, step_delay) — diset dari CLI saat startup.
+static GAYA: OnceLock<(f32, f32, u64)> = OnceLock::new();
+
 
 /// Konfigurasi runtime — bisa diubah lewat argumen CLI tanpa rebuild.
 #[derive(Clone)]
@@ -60,6 +63,12 @@ struct Config {
     mouse: Vec<Button>,
     /// Titik koordinat absolut tujuan klik/scroll (kosong = relatif).
     points: Vec<(i32, i32)>,
+    /// Kelengkungan kurva gerakan (0 = lurus; default 0.4).
+    bend: f32,
+    /// Kepadatan langkah: langkah per piksel (default 0.9; besar = lambat detail).
+    speed: f32,
+    /// Jeda dasar antar langkah dalam ms (default 15; besar = lambat).
+    step_delay: u64,
 }
 
 /// Kurva Bézier kubik: titik pada kurva untuk t di 0..=1.
@@ -79,7 +88,7 @@ fn move_curve(enigo: &mut Enigo, dx: f32, dy: f32) {
     let mut rng = rand::thread_rng();
 
     // Titik kontrol acak di sekitar garis lurus tujuan → kurva natural.
-    let bend = 0.4; // seberapa besar bengkokan, relatif jarak
+    let (bend, density, step_delay) = *GAYA.get().unwrap_or(&(0.4, 0.9, 15));
     let c1x = rng.gen_range(-bend..bend) * dx + rng.gen_range(-0.1..0.1) * dx;
     let c1y = rng.gen_range(-bend..bend) * dy + rng.gen_range(-0.1..0.1) * dy;
     let c2x = dx + rng.gen_range(-bend..bend) * dx;
@@ -87,7 +96,7 @@ fn move_curve(enigo: &mut Enigo, dx: f32, dy: f32) {
 
     // Makin jauh = makin banyak langkah (kecepatan tetap, waktu lebih lama).
     let dist = (dx * dx + dy * dy).sqrt();
-    let steps = ((dist * 0.9) as usize).clamp(18, 90);
+    let steps = ((dist * density) as usize).clamp(4, 300);
 
     let mut lx = 0i32;
     let mut ly = 0i32;
@@ -106,9 +115,9 @@ fn move_curve(enigo: &mut Enigo, dx: f32, dy: f32) {
         lx = x;
         ly = y;
 
-        // Jeda antar langkah: lambat (15–40 ms) dengan sedikit jitter.
-        let base = 15 + rng.gen_range(0..25);
-        thread::sleep(Duration::from_millis(base as u64));
+        // Jeda antar langkah dengan sedikit jitter (dasar dari --step-delay).
+        let base = step_delay + rng.gen_range(0..25);
+        thread::sleep(Duration::from_millis(base));
     }
 }
 
@@ -447,6 +456,11 @@ fn parse_args(args: &[String]) -> Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(default)
     };
+    // Gaya gerakan: --bend (kelengkungan), --speed (kerapatan langkah),
+    // --step-delay (jeda antar langkah, ms).
+    let bend = f(args, "--bend", 0.4);
+    let speed = f(args, "--speed", 0.9);
+    let step_delay = i(args, "--step-delay", 15);
     // --points: titik "x,y;x,y;..." — m0x bergerak ke titik acak
     // lalu klik/scroll di sana.
     let points = get(args, "--points")
@@ -483,6 +497,9 @@ fn parse_args(args: &[String]) -> Config {
         keys,
         mouse,
         points,
+        bend,
+        speed,
+        step_delay,
     }
 }
 
@@ -702,6 +719,13 @@ fn setup_keys(cfg: &Config) {
     }
 }
 
+/// Siapkan gaya gerakan dari `--bend`, `--speed`, `--step-delay`.
+fn setup_gaya(cfg: &Config) {
+    // Static biasa: tulis sekali di setup, dibaca move_curve.
+    // (Diisi lewat fungsi agar mudah diuji; pakai interior mutability.)
+    let _ = GAYA.set((cfg.bend, cfg.speed, cfg.step_delay));
+}
+
 /// Siapkan pool titik dari `--points` (default: kosong = mode relatif).
 fn setup_points(cfg: &Config) {
     let _ = POINTS.set(cfg.points.clone());
@@ -725,6 +749,7 @@ fn main() {
     setup_keys(&cfg);
     setup_mouse(&cfg);
     setup_points(&cfg);
+    setup_gaya(&cfg);
     #[cfg(windows)]
     set_auto_key(false);
     thread::spawn(move || jiggle(cfg));
@@ -739,5 +764,6 @@ fn main() {
     setup_keys(&cfg);
     setup_mouse(&cfg);
     setup_points(&cfg);
+    setup_gaya(&cfg);
     jiggle(cfg);
 }

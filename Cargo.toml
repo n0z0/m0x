@@ -1,6 +1,6 @@
 [package]
 name = "m0x"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 description = "Menggerakkan mouse secara acak agar web tidak mendeteksi bot (idle/session timeout)"
 
