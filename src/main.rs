@@ -551,11 +551,17 @@ fn run_script(cfg: &Config, script: &str) {
                 }
             }
             Action::Shot(path) => {
-                let default = format!("m0x-shot-{}.bmp",
+                // Windows menulis WebP via crate webp; fallback OS cuma bisa PNG.
+                #[cfg(windows)]
+                let ext = "webp";
+                #[cfg(not(windows))]
+                let ext = "png";
+                let default = format!("m0x-shot-{}.{}",
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_millis())
-                        .unwrap_or(0));
+                        .unwrap_or(0),
+                    ext);
                 let path = path.unwrap_or(default);
                 match shot(&path) {
                     Ok(()) => println!("shot: {path}"),
@@ -586,7 +592,7 @@ fn run_script(cfg: &Config, script: &str) {
 }
 
 
-/// Potret layar utama ke file BMP 24-bit.
+/// Potret layar utama → file WebP (ringan, gampang dibaca model AI).
 #[cfg(windows)]
 fn shot(path: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
@@ -631,39 +637,19 @@ fn shot(path: &str) -> Result<(), String> {
         DeleteDC(memdc);
         ReleaseDC(std::ptr::null_mut(), screen);
 
-        // Tulis BMP 24-bit (tanpa alpha), bottom-up seperti format BMP.
-        let row_padded = (w as usize * 3 + 3) & !3;
-        let data_len = row_padded * h as usize;
-        let mut file = Vec::with_capacity(54 + data_len);
-        file.extend_from_slice(&b"BM"[..]);
-        file.extend_from_slice(&((54 + data_len) as u32).to_le_bytes());
-        file.extend_from_slice(&0u32.to_le_bytes());
-        file.extend_from_slice(&54u32.to_le_bytes());
-        file.extend_from_slice(&40u32.to_le_bytes()); // biSize BITMAPINFOHEADER
-        file.extend_from_slice(&(w as u32).to_le_bytes());
-        file.extend_from_slice(&(h as u32).to_le_bytes());
-        file.extend_from_slice(&1u16.to_le_bytes());
-        file.extend_from_slice(&24u16.to_le_bytes());
-        file.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
-        file.extend_from_slice(&0u32.to_le_bytes());
-        file.extend_from_slice(&0u32.to_le_bytes());
-        file.extend_from_slice(&0u32.to_le_bytes());
-        file.extend_from_slice(&0u32.to_le_bytes());
-        file.extend_from_slice(&0u32.to_le_bytes());
-        for y in (0..h).rev() {
-            for x in 0..w {
-                let i = ((y as usize * w as usize) + x as usize) * 4;
-                file.extend_from_slice(&[pixels[i + 2], pixels[i + 1], pixels[i]]);
-            }
-            for _ in 0..(row_padded - w as usize * 3) {
-                file.push(0);
-            }
+        // BGRA (GDI) → RGBA (webp).
+        let mut rgba = Vec::with_capacity(pixels.len());
+        for px in pixels.chunks_exact(4) {
+            rgba.push(px[2]); // R
+            rgba.push(px[1]); // G
+            rgba.push(px[0]); // B
+            rgba.push(255);   // A
         }
-        std::fs::write(path, file).map_err(|e| e.to_string())
+        let enc = webp::Encoder::from_rgba(&rgba, w as u32, h as u32);
+        let lossy = enc.encode(80.0); // kualitas cukup untuk dibaca model
+        std::fs::write(path, &lossy[..]).map_err(|e| e.to_string())
     }
 }
-
-#[cfg(windows)]
 
 /// Fallback non-Windows: salin layar via perintah OS kalau ada.
 #[cfg(not(windows))]
