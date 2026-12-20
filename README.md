@@ -110,6 +110,7 @@ kedua layanan menghitung event input.
 
 Mode utama m0x untuk agent: jalankan aksi lewat `--run` (aksi dipisah `;`),
 m0x menjalankannya lalu keluar — sinkron, hasilnya bisa dibaca dari stdout.
+Bantuan singkat tersedia lewat `m0x --help` atau aksi `help` di dalam `--run`.
 
 | Aksi | Arti |
 | --- | --- |
@@ -123,6 +124,7 @@ m0x menjalankannya lalu keluar — sinkron, hasilnya bisa dibaca dari stdout.
 | `shot [file.webp] [max_width]` | Potret layar WebP (ringan, default nama ber-timestamp) — `max_width` opsional untuk downscale agar hemat token |
 | `pos` | Cetak posisi kursor `cursor: x,y` |
 | `jiggle [detik]` | Jalankan penjaga sesi (jiggler) — pola acak pakai parameter CLI (`--interval-*`, `--clicks`, dst.); tanpa argumen jalan terus sampai dihentikan |
+| `help` | Cetak bantuan singkat (sama dengan `m0x --help`) |
 
 Contoh — buka Google Colab dan jaga sesinya tetap hidup:
 

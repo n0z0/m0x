@@ -462,6 +462,8 @@ enum Action {
     Shot(Option<String>, Option<u32>),
     /// Cetak posisi kursor saat ini ke stdout.
     Pos,
+    /// Cetak bantuan singkat.
+    Help,
     /// Jalankan penjaga sesi (jiggler) — opsional berhenti setelah N detik.
     Jiggle(Option<u64>),
 }
@@ -500,6 +502,7 @@ fn parse_action(line: &str) -> Option<Action> {
             Some(Action::Shot(path, max_width))
         }
         "pos" | "where" => Some(Action::Pos),
+        "help" | "?" => Some(Action::Help),
         "jiggle" => Some(Action::Jiggle(
             rest.parse::<u64>().ok(),
         )),
@@ -560,6 +563,7 @@ fn run_script(cfg: &Config, script: &str) {
                     println!("cursor: {x},{y}");
                 }
             }
+            Action::Help => println!("{}", help_text()),
             Action::Jiggle(seconds) => {
                 // Jiggler dikendalikan agent: jalankan sesuai parameter CLI
                 // (--interval-*, --dist-*, --clicks, --scroll-chance, dst.),
@@ -709,6 +713,49 @@ fn shot(path: &str, _max_width: Option<u32>) -> Result<(), String> {
 }
 
 /// Argumen CLI: semua nilai bisa disetel tanpa rebuild.
+/// Teks bantuan — dipakai `--help` dan aksi `help` di dalam `--run`.
+fn help_text() -> String {
+    let mut t = String::new();
+    t.push_str("m0x — alat mouse & keyboard + penjaga sesi (Windows/Linux/macOS)\n\n");
+    t.push_str("PEMAKAIAN\n");
+    t.push_str("  m0x                    mulai penjaga sesi (tray di Windows, Ctrl+C di Linux/macOS)\n");
+    t.push_str("  m0x --run \"aksi;aksi\" jalankan skrip aksi lalu keluar (mode agent)\n\n");
+    t.push_str("AKSI (dipisah `;` dalam --run):\n");
+    t.push_str("  move x,y / goto x,y    gerak kursor ke koordinat (kurva Bézier)\n");
+    t.push_str("  click [l|r|m]          klik kiri (default) / kanan / tengah\n");
+    t.push_str("  type teks              ketik teks\n");
+    t.push_str("  key ctrl+s             tekan tombol/combo (pisah dengan +)\n");
+    t.push_str("  scroll N               scroll N langkah (negatif = naik)\n");
+    t.push_str("  sleep ms               jeda N milidetik\n");
+    t.push_str("  open url|aplikasi      buka lewat browser/shell\n");
+    t.push_str("  shot [file] [max_w]    potret layar WebP; max_w = lebar maks (downscale)\n");
+    t.push_str("  pos                    cetak posisi kursor `cursor: x,y`\n");
+    t.push_str("  jiggle [detik]         penjaga sesi; tanpa detik = sampai dihentikan\n");
+    t.push_str("  help                   cetak bantuan ini\n\n");
+    t.push_str("TOMBOL: a-z, 0-9, F1-F24, ctrl, alt, shift, tab, enter, esc,\n");
+    t.push_str("  space, backspace, delete, insert, home, end, pageup, pagedown,\n");
+    t.push_str("  panah; combo `ctrl+s` = tekan bersama lalu lepas.\n\n");
+    t.push_str("OPSI CLI (untuk jiggle / skrip, tanpa rebuild):\n");
+    t.push_str("  --interval-min N       jeda min antar gerakan (ms; default 4000)\n");
+    t.push_str("  --interval-max N       jeda max antar gerakan (ms; default 12000)\n");
+    t.push_str("  --dist-min N           geser min px (default 15)\n");
+    t.push_str("  --dist-max N           geser max px (default 90)\n");
+    t.push_str("  --scroll-chance N      peluang scroll 1 dari N (0 = mati; default 5)\n");
+    t.push_str("  --clicks N             peluang klik 1 dari N (0 = mati; default 0)\n");
+    t.push_str("  --keys \"a,ctrl+s\"     pool tombol untuk auto-key/jiggle\n");
+    t.push_str("  --mouse \"l,r\"         tombol mouse untuk klik (l/r/m)\n");
+    t.push_str("  --points \"x,y;x,y\"    koordinat absolut tujuan\n");
+    t.push_str("  --bend N               kelengkungan kurva (0 = lurus; default 0.4)\n");
+    t.push_str("  --speed N              kepadatan langkah (default 0.9)\n");
+    t.push_str("  --step-delay N         jeda antar langkah ms (default 15)\n");
+    t.push_str("  --duration N           berhenti setelah N jam (0 = selamanya)\n\n");
+    t.push_str("CONTOH:\n");
+    t.push_str("  m0x --run \"shot lihat.webp 1024\"        lihat desktop, hemat token\n");
+    t.push_str("  m0x --run \"move 960,540; click\"        gerak lalu klik\n");
+    t.push_str("  m0x --run \"open colab.research.google.com; jiggle 600\"\n");
+    t
+}
+
 fn parse_args(args: &[String]) -> Config {
     fn get(args: &[String], flag: &str) -> Option<String> {
         args.iter()
@@ -1020,6 +1067,12 @@ fn run_script_arg(args: &[String]) -> Option<String> {
 #[cfg(windows)]
 fn main() {
     let args = std::env::args().collect::<Vec<_>>();
+    if args.iter().skip(1).any(|a| a == "--help" || a == "-h" || a == "help")
+        && run_script_arg(&args).is_none()
+    {
+        println!("{}", help_text());
+        return;
+    }
     if let Some(script) = run_script_arg(&args) {
         let cfg = parse_args(&args);
         run_script(&cfg, &script);
@@ -1041,6 +1094,12 @@ fn main() {
 #[cfg(not(windows))]
 fn main() {
     let args = std::env::args().collect::<Vec<_>>();
+    if args.iter().skip(1).any(|a| a == "--help" || a == "-h" || a == "help")
+        && run_script_arg(&args).is_none()
+    {
+        println!("{}", help_text());
+        return;
+    }
     if let Some(script) = run_script_arg(&args) {
         let cfg = parse_args(&args);
         run_script(&cfg, &script);
