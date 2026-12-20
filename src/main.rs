@@ -1,9 +1,10 @@
 // Tanpa jendela console (cmd) saat dijalankan di Windows.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use enigo::{Axis, Button, Coordinate, Direction, Enigo, Mouse, Settings};
+use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use rand::Rng;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,8 +22,15 @@ static CLICK_CHANCE: AtomicU32 = AtomicU32::new(0);
 /// lewat menu tray.
 static CLI_CLICKS: AtomicU32 = AtomicU32::new(0);
 
+/// Flag auto-key: item menu tray "Auto key" (centang = tekan tombol acak aktif).
+static AUTO_KEY: AtomicBool = AtomicBool::new(false);
+
+/// Combo aktif: setiap nama = list tombol yang ditekan berurutan.
+static KEY_POOL: OnceLock<Vec<Vec<Key>>> = OnceLock::new();
+
+
 /// Konfigurasi runtime — bisa diubah lewat argumen CLI tanpa rebuild.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Config {
     /// Jarak geser minimum (piksel).
     dist_min: f32,
@@ -38,6 +46,8 @@ struct Config {
     click_chance: u32,
     /// Berhenti setelah N jam (0 = selamanya).
     duration_hours: u64,
+    /// Nama tombol/combo untuk auto-key (kosong = pool default).
+    keys: Vec<String>,
 }
 
 /// Kurva Bézier kubik: titik pada kurva untuk t di 0..=1.
@@ -87,6 +97,110 @@ fn move_curve(enigo: &mut Enigo, dx: f32, dy: f32) {
         // Jeda antar langkah: lambat (15–40 ms) dengan sedikit jitter.
         let base = 15 + rng.gen_range(0..25);
         thread::sleep(Duration::from_millis(base as u64));
+    }
+}
+
+/// Petakan satu nama tombol ke enigo::Key. Didukung: huruf (a..z),
+/// angka (0..9, NumRow), F1..F24, nama-nama umum (ctrl, alt, shift,
+/// tab, enter, esc, space, panah, home, end, pageup/down, delete, dll).
+fn parse_key(name: &str) -> Option<Key> {
+    match name.to_lowercase().as_str() {
+        "a" => Some(Key::A), "b" => Some(Key::B), "c" => Some(Key::C),
+        "d" => Some(Key::D), "e" => Some(Key::E), "f" => Some(Key::F),
+        "g" => Some(Key::G), "h" => Some(Key::H), "i" => Some(Key::I),
+        "j" => Some(Key::J), "k" => Some(Key::K), "l" => Some(Key::L),
+        "m" => Some(Key::M), "n" => Some(Key::N), "o" => Some(Key::O),
+        "p" => Some(Key::P), "q" => Some(Key::Q), "r" => Some(Key::R),
+        "s" => Some(Key::S), "t" => Some(Key::T), "u" => Some(Key::U),
+        "v" => Some(Key::V), "w" => Some(Key::W), "x" => Some(Key::X),
+        "y" => Some(Key::Y), "z" => Some(Key::Z),
+        "0" => Some(Key::Num0), "1" => Some(Key::Num1), "2" => Some(Key::Num2),
+        "3" => Some(Key::Num3), "4" => Some(Key::Num4), "5" => Some(Key::Num5),
+        "6" => Some(Key::Num6), "7" => Some(Key::Num7), "8" => Some(Key::Num8),
+        "9" => Some(Key::Num9),
+        "ctrl" | "control" => Some(Key::Control),
+        "alt" => Some(Key::Alt),
+        "shift" => Some(Key::Shift),
+        "tab" => Some(Key::Tab),
+        "enter" | "return" => Some(Key::Return),
+        "esc" | "escape" => Some(Key::Escape),
+        "space" => Some(Key::Space),
+        "backspace" => Some(Key::Backspace),
+        "delete" | "del" => Some(Key::Delete),
+        "insert" | "ins" => Some(Key::Insert),
+        "home" => Some(Key::Home),
+        "end" => Some(Key::End),
+        "pageup" | "pgup" => Some(Key::PageUp),
+        "pagedown" | "pgdn" => Some(Key::PageDown),
+        "up" | "uparrow" => Some(Key::UpArrow),
+        "down" | "downarrow" => Some(Key::DownArrow),
+        "left" | "leftarrow" => Some(Key::LeftArrow),
+        "right" | "rightarrow" => Some(Key::RightArrow),
+        _ => {
+            // F1..F24 dan karakter Unicode apa pun.
+            let lower = name.to_lowercase();
+            if let Some(n) = lower.strip_prefix('f') {
+                if let Ok(n) = n.parse::<u8>() {
+                    return match n {
+                        1 => Some(Key::F1), 2 => Some(Key::F2), 3 => Some(Key::F3),
+                        4 => Some(Key::F4), 5 => Some(Key::F5), 6 => Some(Key::F6),
+                        7 => Some(Key::F7), 8 => Some(Key::F8), 9 => Some(Key::F9),
+                        10 => Some(Key::F10), 11 => Some(Key::F11),
+                        12 => Some(Key::F12), 13 => Some(Key::F13),
+                        14 => Some(Key::F14), 15 => Some(Key::F15),
+                        16 => Some(Key::F16), 17 => Some(Key::F17),
+                        18 => Some(Key::F18), 19 => Some(Key::F19),
+                        20 => Some(Key::F20), 21 => Some(Key::F21),
+                        22 => Some(Key::F22), 23 => Some(Key::F23),
+                        24 => Some(Key::F24),
+                        _ => None,
+                    };
+                }
+            }
+            let mut chars = name.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_alphanumeric() => Some(Key::Unicode(c.to_ascii_lowercase())),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// Parse satu entri pool: "ctrl+s" atau "ctrl+shift+s" → list Key.
+/// Entri gagal parse dilewati (dengan warning).
+fn parse_combo(spec: &str) -> Option<Vec<Key>> {
+    let mut keys = Vec::new();
+    for part in spec.split('+') {
+        keys.push(parse_key(part.trim())?);
+    }
+    Some(keys)
+}
+
+/// Pool default kalau `--keys` tidak dipakai: tombol-tombol aman yang
+/// sering muncul di halaman web (Colab/Kaggle) — tidak merusak input.
+fn default_key_pool() -> Vec<Vec<Key>> {
+    ["a", "b", "e", "f", "j", "k", "space", "pageup", "pagedown", "home", "end"]
+        .iter()
+        .filter_map(|s| parse_combo(s))
+        .collect()
+}
+
+/// Setel status auto-key (dipanggil dari tray & startup).
+fn set_auto_key(on: bool) {
+    AUTO_KEY.store(on, Ordering::SeqCst);
+}
+
+/// Tekan satu combo tombol acak (press → release, release dibalik).
+fn press_random_combo(enigo: &mut Enigo) {
+    let pool = KEY_POOL.get().expect("KEY_POOL diset sebelum dipakai");
+    let mut rng = rand::thread_rng();
+    let combo = &pool[rng.gen_range(0..pool.len())];
+    for &k in combo.iter() {
+        let _ = enigo.key(k, Direction::Press);
+    }
+    thread::sleep(Duration::from_millis(rng.gen_range(60..180)));
+    for &k in combo.iter().rev() {
+        let _ = enigo.key(k, Direction::Release);
     }
 }
 
@@ -154,6 +268,12 @@ fn jiggle(cfg: Config) {
                 let _ = enigo.button(Button::Left, Direction::Click);
             }
 
+            // Tekan tombol acak kalau auto-key aktif.
+            if AUTO_KEY.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(rng.gen_range(100..500)));
+                press_random_combo(&mut enigo);
+            }
+
             // Sesekali: balik sedikit ke posisi semula, seperti refleks manusia.
             if rng.gen_ratio(1, 3) {
                 thread::sleep(Duration::from_millis(rng.gen_range(100..300)));
@@ -199,6 +319,15 @@ fn parse_args(args: &[String]) -> Config {
             .and_then(|v| v.parse().ok())
             .unwrap_or(default)
     };
+    // --keys: daftar dipisah koma, mis. --keys "a,ctrl+s,f5"
+    let keys = get(args, "--keys")
+        .map(|v| {
+            v.split(',')
+                .map(|k| k.trim().to_string())
+                .filter(|k| !k.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     Config {
         dist_min: f(args, "--dist-min", 15.0).max(1.0),
         dist_max: f(args, "--dist-max", 90.0).max(1.0),
@@ -207,6 +336,7 @@ fn parse_args(args: &[String]) -> Config {
         scroll_chance: i(args, "--scroll-chance", 5) as u32,
         click_chance: i(args, "--clicks", 0) as u32,
         duration_hours: i(args, "--duration", 0),
+        keys,
     }
 }
 
@@ -227,7 +357,7 @@ fn set_auto_click(on: bool) {
 /// Ikon tray Windows: klik kiri/kanan membuka menu "Jeda/Lanjutkan" dan "Keluar".
 #[cfg(windows)]
 mod tray {
-    use super::{set_auto_click, AUTO_CLICK, PAUSED};
+    use super::{set_auto_click, set_auto_key, AUTO_CLICK, AUTO_KEY, PAUSED};
     use std::sync::atomic::Ordering;
     use windows_sys::core::{w, PCWSTR};
     use windows_sys::Win32::Foundation::*;
@@ -239,6 +369,7 @@ mod tray {
     const WM_TRAY: u32 = WM_USER + 1;
     const ID_TOGGLE: usize = 1;
     const ID_CLICK: usize = 3;
+    const ID_KEY: usize = 4;
     const ID_EXIT: usize = 2;
 
     fn tip_text() -> String {
@@ -291,6 +422,12 @@ mod tray {
                         MF_STRING
                     };
                     AppendMenuW(menu, click_flags, ID_CLICK, w!("Auto click"));
+                    let key_flags = if AUTO_KEY.load(Ordering::SeqCst) {
+                        MF_STRING | MF_CHECKED
+                    } else {
+                        MF_STRING
+                    };
+                    AppendMenuW(menu, key_flags, ID_KEY, w!("Auto key"));
                     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
                     AppendMenuW(menu, MF_STRING, ID_EXIT, w!("Keluar"));
 
@@ -315,6 +452,9 @@ mod tray {
                         }
                         ID_CLICK => {
                             set_auto_click(!AUTO_CLICK.load(Ordering::SeqCst));
+                        }
+                        ID_KEY => {
+                            set_auto_key(!AUTO_KEY.load(Ordering::SeqCst));
                         }
                         ID_EXIT => {
                             Shell_NotifyIconW(NIM_DELETE, &nid());
@@ -367,11 +507,36 @@ mod tray {
     }
 }
 
+/// Siapkan pool tombol dari `--keys` (atau pool default kalau kosong).
+fn setup_keys(cfg: &Config) {
+    let names: Vec<String> = if cfg.keys.is_empty() {
+        ["a", "b", "e", "f", "j", "k", "space", "pageup", "pagedown", "home", "end"]
+            .iter().map(|s| s.to_string()).collect()
+    } else {
+        cfg.keys.clone()
+    };
+    let mut pool = Vec::new();
+    for spec in &names {
+        if let Some(combo) = parse_combo(spec) {
+            pool.push(combo);
+        } else {
+            eprintln!("m0x: tombol '{spec}' tidak dikenal, dilewati");
+        }
+    }
+    if pool.is_empty() {
+        let _ = KEY_POOL.set(default_key_pool());
+    } else {
+        let _ = KEY_POOL.set(pool);
+    }
+}
+
 #[cfg(windows)]
 fn main() {
     let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
     CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
     set_auto_click(cfg.click_chance > 0);
+    setup_keys(&cfg);
+    set_auto_key(false);
     thread::spawn(move || jiggle(cfg));
     tray::run();
 }
@@ -381,5 +546,6 @@ fn main() {
     let cfg = parse_args(&std::env::args().collect::<Vec<_>>());
     CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
     set_auto_click(cfg.click_chance > 0);
+    setup_keys(&cfg);
     jiggle(cfg);
 }

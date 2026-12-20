@@ -62,7 +62,7 @@ target\release\m0x.exe   # Windows
 
 ### Cara mematikan
 
-- **Windows**: klik kiri/kanan **ikon tray** di taskbar → menu *Jeda / Lanjutkan*, *Auto click* (centang untuk klik kiri aktif), atau *Keluar*.
+- **Windows**: klik kiri/kanan **ikon tray** di taskbar → menu *Jeda / Lanjutkan*, *Auto click* (centang = klik kiri aktif), *Auto key* (centang = tekan tombol acak), atau *Keluar*.
 - **Linux/macOS**: `Ctrl+C` di terminal.
 
 ## Kustomisasi
@@ -78,12 +78,16 @@ Semua parameter bisa disetel lewat argumen CLI (tanpa rebuild), misal dari short
 | `--scroll-chance`  | 5       | Peluang scroll (1 dari N iterasi; 0 = mati) |
 | `--clicks`         | 0       | Peluang klik kiri (1 dari N; 0 = mati)      |
 | `--duration`       | 0       | Berhenti setelah N jam (0 = selamanya)      |
+| `--keys`           | (default pool) | Tombol/combo untuk *Auto key*, pisah koma — mis. `a,ctrl+s,f5` |
 
 Contoh:
 
 ```sh
 m0x --interval-min 8000 --interval-max 25000 --clicks 8
+m0x --keys "ctrl+s,a,space,f5"   # tombol yang dipakai Auto key (combo dengan +)
 ```
+
+Tombol yang didukung: huruf a–z, angka 0–9, F1–F24, `ctrl`, `alt`, `shift`, `tab`, `enter`, `esc`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, panah, dan karakter Unicode. Combo seperti `ctrl+s` = tekan bersama lalu lepas.
 
 Contoh untuk Google Colab/Kaggle: biarkan `--clicks` kecil (mis. 8) supaya sesekali ada klik —
 kedua layanan menghitung event input, dan pola burst + jeda panjang membuat aktivitas terlihat seperti manusia.
