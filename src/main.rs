@@ -178,6 +178,7 @@ fn special_key(name: &str) -> Option<Key> {
         "space" => Some(Key::Space),
         "backspace" => Some(Key::Backspace),
         "delete" | "del" => Some(Key::Delete),
+        #[cfg(not(target_os = "macos"))]
         "insert" | "ins" => Some(Key::Insert),
         "home" => Some(Key::Home),
         "end" => Some(Key::End),
@@ -229,8 +230,15 @@ fn f_key(name: &str) -> Option<Key> {
         14 => Key::F14, 15 => Key::F15,
         16 => Key::F16, 17 => Key::F17,
         18 => Key::F18, 19 => Key::F19,
-        20 => Key::F20, 21 => Key::F21,
-        22 => Key::F22, 23 => Key::F23,
+        20 => Key::F20,
+        // F21..F24 hanya ada di Windows & Linux (tidak di macOS).
+        #[cfg(not(target_os = "macos"))]
+        21 => Key::F21,
+        #[cfg(not(target_os = "macos"))]
+        22 => Key::F22,
+        #[cfg(not(target_os = "macos"))]
+        23 => Key::F23,
+        #[cfg(not(target_os = "macos"))]
         24 => Key::F24,
         _ => return None,
     })
@@ -256,6 +264,7 @@ fn default_key_pool() -> Vec<Vec<Key>> {
 }
 
 /// Setel status auto-key (dipanggil dari tray & startup).
+#[cfg(windows)]
 fn set_auto_key(on: bool) {
     AUTO_KEY.store(on, Ordering::SeqCst);
 }
@@ -606,6 +615,7 @@ fn main() {
     CLI_CLICKS.store(cfg.click_chance, Ordering::SeqCst);
     set_auto_click(cfg.click_chance > 0);
     setup_keys(&cfg);
+    #[cfg(windows)]
     set_auto_key(false);
     thread::spawn(move || jiggle(cfg));
     tray::run();
